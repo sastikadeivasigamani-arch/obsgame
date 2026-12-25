@@ -595,6 +595,16 @@
     pressure = 0.12;
     direction = 1;
     speed = lvl.baseSpeed;
+    // Reset manometer and input state cleanly for reliable restarts
+    manometer.offset = selectedLevel === 0 ? 0.18 : 0.24;
+    manometer.targetOffset = manometer.offset;
+    manometer.dragging = false;
+    manometer.dragSide = null;
+    manometer.balanceProgress = 0;
+    manometer.balanceFlash = 0;
+    manometer.balanced = false;
+    keys.up = keys.down = keys.left = keys.right = false;
+    keys.tiltLeft = keys.tiltRight = false;
     particles = [];
     floatingTexts = [];
     shake = 0;
