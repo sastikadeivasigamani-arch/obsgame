@@ -200,10 +200,37 @@
       </div>
     </section>
 
+    <!-- Victory Overlay -->
+    <section id="victoryOverlay" class="overlay" data-screen="victory">
+      <div class="panel sub-panel">
+        <div class="eyebrow" style="color: #4ade80;">CHAMBER STABILIZED</div>
+        <h2>LEVEL COMPLETE!</h2>
+        <p class="subtitle">All pressure tanks are stabilized and the manometer is balanced.</p>
+        <div class="results-grid">
+          <div class="result-box">
+            <span class="hud-label">SCORE</span>
+            <span id="winScore" class="result-num accent">0</span>
+          </div>
+          <div class="result-box">
+            <span class="hud-label">TIME</span>
+            <span id="winTime" class="result-num">00:00</span>
+          </div>
+          <div class="result-box">
+            <span class="hud-label">BRIDGES</span>
+            <span id="winBridges" class="result-num" style="color: #4ade80;">0</span>
+          </div>
+        </div>
+        <div class="sub-actions">
+          <button id="winRestartBtn" class="glow-btn" type="button"><span class="btn-label">RESTART</span></button>
+          <button id="nextLevelBtn" class="glow-btn primary" type="button"><span class="btn-label">NEXT LEVEL</span></button>
+        </div>
+      </div>
+    </section>
+
     <!-- Game Over Overlay -->
     <section id="gameOverOverlay" class="overlay" data-screen="gameover">
       <div class="panel sub-panel">
-        <div class="eyebrow danger">CONTAINMENT BREACHED</div>
+        <div class="eyebrow danger">CRITICAL PRESSURE REACHED</div>
         <h2>VESSEL BLOWOUT</h2>
         <div class="results-grid">
           <div class="result-box">
@@ -221,7 +248,7 @@
         </div>
         <div class="sub-actions">
           <button id="overMenuBtn" class="glow-btn" type="button"><span class="btn-label">MAIN MENU</span></button>
-          <button id="restartBtn" class="glow-btn primary" type="button"><span class="btn-label">RE-PRESSURIZE</span></button>
+          <button id="restartBtn" class="glow-btn primary" type="button"><span class="btn-label">RESTART</span></button>
         </div>
       </div>
     </section>

@@ -11,6 +11,7 @@
   const levelOverlay = document.getElementById("levelOverlay");
   const exitOverlay = document.getElementById("exitOverlay");
   const goodbyeOverlay = document.getElementById("goodbyeOverlay");
+  const victoryOverlay = document.getElementById("victoryOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
 
   const allOverlays = [
@@ -19,6 +20,7 @@
     levelOverlay,
     exitOverlay,
     goodbyeOverlay,
+    victoryOverlay,
     gameOverOverlay,
   ];
 
@@ -56,6 +58,12 @@
 
   const overMenuBtn = document.getElementById("overMenuBtn");
   const restartBtn = document.getElementById("restartBtn");
+  const winRestartBtn = document.getElementById("winRestartBtn");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+  const winScore = document.getElementById("winScore");
+  const winTime = document.getElementById("winTime");
+  const winBridges = document.getElementById("winBridges");
 
   const finalScore = document.getElementById("finalScore");
   const finalBest = document.getElementById("finalBest");
@@ -90,6 +98,7 @@
   let maxCombo = 1;
   let seals = MAX_SEALS;
   let elapsedTime = 0;
+  let winHoldTimer = 0;
   let muted = false;
 
   // Needle / pressure
@@ -496,6 +505,7 @@
     maxCombo = 1;
     seals = MAX_SEALS;
     elapsedTime = 0;
+    winHoldTimer = 0;
     pressure = 0.12;
     direction = 1;
     speed = lvl.baseSpeed;
@@ -516,6 +526,29 @@
     randomizeZone();
     updateHUD();
     showScreen("playing");
+  }
+
+  function triggerVictory() {
+    if (mode !== "playing") return;
+    if (score > best) {
+      best = score;
+      localStorage.setItem(STORAGE_KEY, String(best));
+    }
+    const mins = Math.floor(elapsedTime / 60);
+    const secs = Math.floor(elapsedTime % 60);
+    if (winScore) winScore.textContent = score;
+    if (winTime) winTime.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    if (winBridges) winBridges.textContent = getActiveBridgeCount();
+    if (nextLevelBtn) {
+      const label = nextLevelBtn.querySelector(".btn-label");
+      if (label) label.textContent = selectedLevel < LEVELS.length - 1 ? "NEXT LEVEL" : "PLAY AGAIN";
+    }
+    flashColor = "#4ade80";
+    flashAlpha = 0.3;
+    spawnParticles(width * 0.5, height * 0.5, 42, "#4ade80", 90, 320);
+    playPerfect();
+    updateHUD();
+    showScreen("victory");
   }
 
   function endGame() {
@@ -1036,6 +1069,28 @@
 
     for (const t of pressureTanks) {
       t.pressure = clamp(t.pressure, 8, 100);
+    }
+
+    // Lose condition: any tank hits critical pressure (blowout)
+    if (pressureTanks.some((t) => t.pressure >= 99)) {
+      shake = 18;
+      flashColor = "#ff3b5c";
+      flashAlpha = 0.4;
+      playMiss();
+      endGame();
+      return;
+    }
+
+    // Win condition: manometer balanced + all tanks in NORMAL range + at least 1 bridge built
+    const allNormal = pressureTanks.every((t) => t.pressure >= 30 && t.pressure <= 72);
+    const neededBridges = selectedLevel === 0 ? 1 : 2;
+    if (manometer.balanced && allNormal && bridges >= neededBridges) {
+      winHoldTimer += dt;
+      if (winHoldTimer >= 1.4) {
+        triggerVictory();
+      }
+    } else {
+      winHoldTimer = Math.max(0, winHoldTimer - dt * 0.8);
     }
   }
 
@@ -2201,6 +2256,15 @@
   hudMenuBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
   overMenuBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
   restartBtn.addEventListener("click", () => { playUiClick(); startGame(); });
+  if (winRestartBtn) winRestartBtn.addEventListener("click", () => { playUiClick(); startGame(); });
+  if (nextLevelBtn) {
+    nextLevelBtn.addEventListener("click", () => {
+      playUiClick();
+      const next = (selectedLevel + 1) % LEVELS.length;
+      selectLevel(next);
+      startGame();
+    });
+  }
 
   muteBtn.addEventListener("click", (e) => {
     e.stopPropagation();
