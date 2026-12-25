@@ -192,6 +192,23 @@
     }
   }
 
+  // Moving volcanic quarry obstacles (Levels 2 & 3)
+  let movingObstacles = [];
+  let surgeTimer = 9;
+
+  function initMovingObstacles() {
+    if (selectedLevel === 0) {
+      movingObstacles = [];
+      surgeTimer = 999;
+      return;
+    }
+    movingObstacles = [
+      { xFrac: 0.34, y: height * 0.42, baseY: height * 0.46, amp: height * 0.2, spd: selectedLevel === 1 ? 1.4 : 2.1, phase: 0, w: 28, h: 64 },
+      { xFrac: 0.66, y: height * 0.56, baseY: height * 0.46, amp: height * 0.2, spd: selectedLevel === 1 ? 1.4 : 2.1, phase: Math.PI, w: 28, h: 64 },
+    ];
+    surgeTimer = selectedLevel === 1 ? 8.5 : 5.5;
+  }
+
   // Active shattering volcanic glass cleavage planes (Levels 2 & 3)
   let cleavagePlanes = [];
 
@@ -549,6 +566,7 @@
     player.hitGlow = 0;
     initPressureTanks();
     initCleavagePlanes();
+    initMovingObstacles();
     initPolarityBlocks();
     resetTutorial();
     randomizeZone();
@@ -1164,12 +1182,50 @@
     }
   }
 
+  function updateMovingObstacles(dt, nowSec) {
+    if (movingObstacles.length === 0) return;
+
+    for (const o of movingObstacles) {
+      o.y = o.baseY + Math.sin(nowSec * o.spd + o.phase) * o.amp;
+      const rx = o.xFrac * width - o.w * 0.5;
+      const ry = o.y - o.h * 0.5;
+
+      // Collide with player
+      if (resolveCircleRect(player, rx, ry, o.w, o.h, 0.25)) {
+        player.hitGlow = 1;
+      }
+
+      // Collide with unlocked polarity blocks
+      for (const b of polarityBlocks) {
+        if (b.pairedWith !== null || draggedBlock === b) continue;
+        const bp = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: BLOCK_SIZE * 0.5 };
+        if (resolveCircleRect(bp, rx, ry, o.w, o.h, 0.3)) {
+          b.x = bp.x;
+          b.y = bp.y;
+          b.vx = bp.vx;
+          b.vy = bp.vy;
+        }
+      }
+    }
+
+    // Periodic fair pressure surge in Levels 2 & 3
+    surgeTimer -= dt;
+    if (surgeTimer <= 0) {
+      surgeTimer = selectedLevel === 1 ? 8.5 : 5.5;
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      manometer.targetOffset = clamp(manometer.targetOffset + dir * 0.14, -0.4, 0.4);
+      spawnText("PRESSURE SURGE!", width * 0.5, height * 0.22, "#ffb347", 18);
+      playTone(220, 140, 0.18, "sawtooth", 0.08);
+    }
+  }
+
   function update(dt, nowSec) {
     updateManometer(dt);
     if (mode === "playing") {
       elapsedTime += dt;
       updatePlayer(dt);
       updateCleavagePlanes(dt);
+      updateMovingObstacles(dt, nowSec);
       updatePolarityBlocks(dt);
       updatePressureTanks(dt);
       updateHUD();
@@ -2320,6 +2376,39 @@
     }
   }
 
+  function renderMovingObstacles() {
+    if (mode !== "playing" || movingObstacles.length === 0) return;
+
+    for (const o of movingObstacles) {
+      const ox = o.xFrac * width;
+      const hw = o.w * 0.5;
+      const hh = o.h * 0.5;
+
+      ctx.save();
+      ctx.translate(ox, o.y);
+      ctx.shadowColor = "#ff5722";
+      ctx.shadowBlur = 14;
+      const g = ctx.createLinearGradient(-hw, -hh, hw, hh);
+      g.addColorStop(0, "#4a1c12");
+      g.addColorStop(0.5, "#ff5722");
+      g.addColorStop(1, "#2a0e08");
+      ctx.fillStyle = g;
+      ctx.strokeStyle = "#ffb347";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, o.w, o.h, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hazard stripe ticks
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(255, 241, 194, 0.7)";
+      ctx.fillRect(-hw + 5, -6, o.w - 10, 4);
+      ctx.fillRect(-hw + 5, 4, o.w - 10, 4);
+      ctx.restore();
+    }
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -2330,6 +2419,7 @@
 
     renderPressureTanks();
     renderCleavagePlanes();
+    renderMovingObstacles();
     renderManometer();
     renderPolarityBlocks();
     renderPlayer();
