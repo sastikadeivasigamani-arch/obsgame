@@ -657,19 +657,32 @@
     };
   }
 
+  function getActiveBridgeCount() {
+    let paired = 0;
+    for (const b of polarityBlocks) {
+      if (b.pairedWith !== null) paired += 1;
+    }
+    return Math.floor(paired / 2);
+  }
+
   function updateManometer(dt) {
     // Keyboard adjustment with Q / E
     if (keys.tiltLeft) manometer.targetOffset -= dt * 0.75;
     if (keys.tiltRight) manometer.targetOffset += dt * 0.75;
 
+    const bridges = getActiveBridgeCount();
+    const driftDamp = Math.max(0.25, 1 - bridges * 0.35);
+
     // Gentle volcanic pressure drift during active gameplay when not dragging
     if (mode === "playing" && !manometer.dragging && !keys.tiltLeft && !keys.tiltRight) {
-      const lvl = LEVELS[selectedLevel];
-      manometer.targetOffset += manometer.driftDir * (0.045 + selectedLevel * 0.025) * dt;
+      manometer.targetOffset += manometer.driftDir * (0.045 + selectedLevel * 0.025) * driftDamp * dt;
       if (Math.abs(manometer.targetOffset) > 0.36) {
         manometer.driftDir *= -1;
       }
-      void lvl;
+      // Active stable bridges gently pull extreme pressure away from blowout danger
+      if (bridges > 0 && Math.abs(manometer.targetOffset) > 0.22) {
+        manometer.targetOffset -= Math.sign(manometer.targetOffset) * bridges * 0.04 * dt;
+      }
     }
 
     manometer.targetOffset = clamp(manometer.targetOffset, -0.42, 0.42);
@@ -1560,6 +1573,15 @@
       ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = "rgba(220, 205, 190, 0.65)";
       ctx.fillText("DRAG TUBE OR Q / E", g.cx, g.botY + g.bendR * 0.42);
+
+      const bridgeCount = getActiveBridgeCount();
+      ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = bridgeCount > 0 ? "#86efac" : "rgba(255, 209, 102, 0.72)";
+      ctx.fillText(
+        `STABLE BRIDGES: ${bridgeCount} / 2`,
+        g.cx,
+        g.botY + g.bendR * 0.62
+      );
     }
 
     ctx.restore();
@@ -1578,14 +1600,52 @@
         const isPaired = a.pairedWith === b.id;
         if (isPaired || (a.pairedWith === null && b.pairedWith === null && dist < 175)) {
           ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.strokeStyle = isPaired ? "#4ade80" : `rgba(216, 180, 254, ${0.25 + (1 - dist / 175) * 0.6})`;
-          ctx.lineWidth = isPaired ? 5 : 2.5;
-          ctx.shadowColor = isPaired ? "#4ade80" : "#c084fc";
-          ctx.shadowBlur = 14;
-          ctx.stroke();
+          if (isPaired) {
+            const mx = (a.x + b.x) * 0.5;
+            const my = (a.y + b.y) * 0.5;
+            const g = getManometerGeom();
+
+            // Stabilizing conduit beam connecting the locked bridge to the manometer
+            ctx.beginPath();
+            ctx.moveTo(mx, my);
+            ctx.lineTo(g.cx, g.cy);
+            ctx.setLineDash([8, 6]);
+            ctx.strokeStyle = "rgba(74, 222, 128, 0.45)";
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Solid locked bridge girder between paired blocks
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.strokeStyle = "#166534";
+            ctx.lineWidth = 14;
+            ctx.lineCap = "round";
+            ctx.stroke();
+
+            ctx.strokeStyle = "#4ade80";
+            ctx.lineWidth = 5;
+            ctx.shadowColor = "#4ade80";
+            ctx.shadowBlur = 16;
+            ctx.stroke();
+
+            ctx.shadowBlur = 0;
+            ctx.font = "800 9px 'Segoe UI', system-ui, sans-serif";
+            ctx.fillStyle = "#dcfce7";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("BRIDGE LOCKED", mx, my - 32);
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(a.x, a.y);
+            ctx.lineTo(b.x, b.y);
+            ctx.strokeStyle = `rgba(216, 180, 254, ${0.25 + (1 - dist / 175) * 0.6})`;
+            ctx.lineWidth = 2.5;
+            ctx.shadowColor = "#c084fc";
+            ctx.shadowBlur = 14;
+            ctx.stroke();
+          }
           ctx.restore();
         }
       }
