@@ -107,12 +107,24 @@
   let glassShards = [];
   let pipes = [];
 
+  // U-shaped vitric-edge manometer state
+  // leftLevel + rightLevel = 1.0 (conserved liquid volume)
+  const manometer = {
+    offset: 0.14, // -0.42 to +0.42 (positive = right higher, left lower)
+    targetOffset: 0.14,
+    dragging: false,
+    dragSide: null, // "left" | "right"
+    bubbles: [],
+  };
+
   // Keyboard input state
   const keys = {
     up: false,
     down: false,
     left: false,
     right: false,
+    tiltLeft: false,
+    tiltRight: false,
   };
 
   // 2D Player character (Obsidian Quarry Operator)
@@ -271,6 +283,18 @@
       { side: "right", y: height * 0.32, len: Math.min(width * 0.16, 200), r: 12 },
       { side: "right", y: height * 0.58, len: Math.min(width * 0.15, 190), r: 10 },
     ];
+
+    // Subtle ambient bubbles inside the manometer liquid
+    manometer.bubbles = [];
+    for (let i = 0; i < 18; i++) {
+      manometer.bubbles.push({
+        side: i % 2 === 0 ? "left" : "right",
+        t: Math.random(), // 0 = bottom, 1 = surface
+        xOff: (Math.random() - 0.5) * 0.65,
+        r: 1.5 + Math.random() * 2.8,
+        spd: 0.18 + Math.random() * 0.28,
+      });
+    }
 
     // Glowing magma fissures near bottom
     lavaCracks = [];
@@ -592,7 +616,49 @@
     }
   }
 
+  function getManometerGeom() {
+    const cx = width / 2;
+    const cy = height / 2 + 12;
+    const span = clamp(Math.min(width, height) * 0.24, 110, 185);
+    const tubeW = clamp(span * 0.3, 32, 52);
+    const topY = cy - span * 0.85;
+    const botY = cy + span * 0.62;
+    const colH = botY - topY;
+    return {
+      cx,
+      cy,
+      leftX: cx - span * 0.56,
+      rightX: cx + span * 0.56,
+      topY,
+      botY,
+      colH,
+      tubeW,
+      bendR: span * 0.56,
+    };
+  }
+
+  function updateManometer(dt) {
+    // Keyboard adjustment with Q / E
+    if (keys.tiltLeft) manometer.targetOffset -= dt * 0.75;
+    if (keys.tiltRight) manometer.targetOffset += dt * 0.75;
+    manometer.targetOffset = clamp(manometer.targetOffset, -0.42, 0.42);
+
+    // Smooth liquid inertia
+    const lerpRate = 1 - Math.exp(-10 * dt);
+    manometer.offset += (manometer.targetOffset - manometer.offset) * lerpRate;
+
+    // Rising micro-bubbles in both columns
+    for (const b of manometer.bubbles) {
+      b.t += b.spd * dt;
+      if (b.t > 1) {
+        b.t = 0;
+        b.xOff = (Math.random() - 0.5) * 0.65;
+      }
+    }
+  }
+
   function update(dt, nowSec) {
+    updateManometer(dt);
     if (mode === "playing") {
       updatePlayer(dt);
       pressure += direction * speed * dt;
@@ -1068,6 +1134,202 @@
     ctx.restore();
   }
 
+  function renderManometer() {
+    const g = getManometerGeom();
+    const isPlaying = mode === "playing";
+    const leftLevel = clamp(0.5 - manometer.offset, 0.08, 0.92);
+    const rightLevel = clamp(0.5 + manometer.offset, 0.08, 0.92);
+    const leftPSI = Math.round(leftLevel * 100);
+    const rightPSI = Math.round(rightLevel * 100);
+    const deltaPSI = rightPSI - leftPSI;
+
+    const leftSurfY = g.botY - leftLevel * g.colH;
+    const rightSurfY = g.botY - rightLevel * g.colH;
+
+    ctx.save();
+    if (!isPlaying) ctx.globalAlpha = 0.55;
+
+    // Soft glass backdrop glow
+    const glow = ctx.createRadialGradient(g.cx, g.cy, g.tubeW, g.cx, g.cy, g.bendR * 1.9);
+    glow.addColorStop(0, "rgba(56, 189, 248, 0.14)");
+    glow.addColorStop(0.55, "rgba(255, 140, 40, 0.1)");
+    glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(g.cx, g.cy, g.bendR * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Helper to trace the U-tube centerline
+    const traceUTube = () => {
+      ctx.beginPath();
+      ctx.moveTo(g.leftX, g.topY);
+      ctx.lineTo(g.leftX, g.botY);
+      ctx.arc(g.cx, g.botY, g.bendR, Math.PI, 0, true);
+      ctx.lineTo(g.rightX, g.topY);
+    };
+
+    // 1. Outer obsidian mounting frame behind glass
+    ctx.save();
+    traceUTube();
+    ctx.strokeStyle = "rgba(8, 10, 16, 0.85)";
+    ctx.lineWidth = g.tubeW + 12;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+
+    // 2. Transparent glass cavity
+    ctx.save();
+    traceUTube();
+    ctx.strokeStyle = "rgba(180, 225, 255, 0.11)";
+    ctx.lineWidth = g.tubeW;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Liquid columns inside clipped U-tube path
+    ctx.save();
+    traceUTube();
+    ctx.lineWidth = g.tubeW - 6;
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "rgba(0, 0, 0, 0)";
+    ctx.stroke();
+
+    // Bottom curved liquid bridge
+    const bendGrad = ctx.createLinearGradient(g.leftX, g.botY, g.rightX, g.botY + g.bendR);
+    bendGrad.addColorStop(0, "#38bdf8");
+    bendGrad.addColorStop(0.5, "#f59e0b");
+    bendGrad.addColorStop(1, "#ff5a1f");
+    ctx.beginPath();
+    ctx.arc(g.cx, g.botY, g.bendR, Math.PI, 0, true);
+    ctx.strokeStyle = bendGrad;
+    ctx.lineWidth = g.tubeW - 8;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Left liquid column (cool cyan vitric fluid)
+    const lGrad = ctx.createLinearGradient(g.leftX - g.tubeW * 0.5, 0, g.leftX + g.tubeW * 0.5, 0);
+    lGrad.addColorStop(0, "rgba(14, 165, 233, 0.72)");
+    lGrad.addColorStop(0.35, "rgba(125, 211, 252, 0.92)");
+    lGrad.addColorStop(1, "rgba(2, 132, 199, 0.75)");
+    ctx.fillStyle = lGrad;
+    ctx.fillRect(g.leftX - (g.tubeW - 8) * 0.5, leftSurfY, g.tubeW - 8, g.botY - leftSurfY + 2);
+
+    // Right liquid column (molten amber fluid)
+    const rGrad = ctx.createLinearGradient(g.rightX - g.tubeW * 0.5, 0, g.rightX + g.tubeW * 0.5, 0);
+    rGrad.addColorStop(0, "rgba(234, 88, 12, 0.78)");
+    rGrad.addColorStop(0.35, "rgba(255, 209, 102, 0.95)");
+    rGrad.addColorStop(1, "rgba(194, 65, 12, 0.78)");
+    ctx.fillStyle = rGrad;
+    ctx.fillRect(g.rightX - (g.tubeW - 8) * 0.5, rightSurfY, g.tubeW - 8, g.botY - rightSurfY + 2);
+
+    // Meniscus bright rims at both liquid surfaces
+    ctx.fillStyle = "#e0f2fe";
+    ctx.fillRect(g.leftX - (g.tubeW - 10) * 0.5, leftSurfY - 2, g.tubeW - 10, 4);
+    ctx.fillStyle = "#fff1c2";
+    ctx.fillRect(g.rightX - (g.tubeW - 10) * 0.5, rightSurfY - 2, g.tubeW - 10, 4);
+
+    // Rising bubbles inside columns
+    for (const b of manometer.bubbles) {
+      const isLeft = b.side === "left";
+      const bx = (isLeft ? g.leftX : g.rightX) + b.xOff * (g.tubeW * 0.42);
+      const surfY = isLeft ? leftSurfY : rightSurfY;
+      const by = g.botY - b.t * Math.max(8, g.botY - surfY);
+      if (by > surfY + 3) {
+        ctx.beginPath();
+        ctx.arc(bx, by, b.r, 0, Math.PI * 2);
+        ctx.fillStyle = isLeft ? "rgba(224, 242, 254, 0.55)" : "rgba(255, 241, 194, 0.6)";
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // 4. Vitric-edge glass highlight outline
+    ctx.save();
+    traceUTube();
+    ctx.strokeStyle = "rgba(220, 245, 255, 0.45)";
+    ctx.lineWidth = g.tubeW + 2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    // Inner clear core stroke to create hollow glass edge look
+    traceUTube();
+    ctx.strokeStyle = "rgba(10, 14, 22, 0.2)";
+    ctx.lineWidth = g.tubeW - 4;
+    ctx.stroke();
+    ctx.restore();
+
+    // 5. Brass top collars
+    const drawCollar = (x) => {
+      const cg = ctx.createLinearGradient(x - g.tubeW * 0.6, 0, x + g.tubeW * 0.6, 0);
+      cg.addColorStop(0, "#7c4a1d");
+      cg.addColorStop(0.5, "#ffd166");
+      cg.addColorStop(1, "#5c3310");
+      ctx.fillStyle = cg;
+      ctx.strokeStyle = "rgba(255, 235, 195, 0.5)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x - g.tubeW * 0.62, g.topY - 12, g.tubeW * 1.24, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawCollar(g.leftX);
+    drawCollar(g.rightX);
+
+    // 6. Scale tick marks on both arms
+    ctx.strokeStyle = "rgba(255, 240, 220, 0.42)";
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i <= 10; i++) {
+      const y = g.botY - (i / 10) * g.colH;
+      const tickLen = i % 5 === 0 ? 12 : 6;
+      // Left arm ticks
+      ctx.beginPath();
+      ctx.moveTo(g.leftX - g.tubeW * 0.62 - tickLen, y);
+      ctx.lineTo(g.leftX - g.tubeW * 0.62 - 2, y);
+      ctx.stroke();
+      // Right arm ticks
+      ctx.beginPath();
+      ctx.moveTo(g.rightX + g.tubeW * 0.62 + 2, y);
+      ctx.lineTo(g.rightX + g.tubeW * 0.62 + tickLen, y);
+      ctx.stroke();
+    }
+
+    // 7. Pressure level readouts on both sides
+    if (isPlaying) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      // Left readout
+      ctx.font = "800 18px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillText(`${leftPSI} PSI`, g.leftX, g.topY - 30);
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
+      ctx.fillText("LEFT [Q]", g.leftX, g.topY - 46);
+
+      // Right readout
+      ctx.font = "800 18px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#ffd166";
+      ctx.fillText(`${rightPSI} PSI`, g.rightX, g.topY - 30);
+      ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(255, 224, 150, 0.75)";
+      ctx.fillText("RIGHT [E]", g.rightX, g.topY - 46);
+
+      // Differential readout in center
+      ctx.font = "800 15px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = Math.abs(deltaPSI) < 8 ? "#86efac" : "#fde68a";
+      ctx.fillText(`ΔP ${deltaPSI > 0 ? "+" : ""}${deltaPSI}`, g.cx, g.botY + g.bendR * 0.2);
+      ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(220, 205, 190, 0.65)";
+      ctx.fillText("DRAG TUBE OR Q / E", g.cx, g.botY + g.bendR * 0.42);
+    }
+
+    ctx.restore();
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -1076,7 +1338,7 @@
       ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
     }
 
-    renderDial();
+    renderManometer();
     renderPlayer();
 
     // Particles
@@ -1161,9 +1423,45 @@
     muteBtn.textContent = muted ? "🔇" : "🔊";
   });
 
+  function adjustManometerFromPointer(clientX, clientY) {
+    const g = getManometerGeom();
+    const frac = clamp((g.botY - clientY) / g.colH, 0.08, 0.92);
+    if (manometer.dragSide === "left") {
+      manometer.targetOffset = clamp(0.5 - frac, -0.42, 0.42);
+    } else if (manometer.dragSide === "right") {
+      manometer.targetOffset = clamp(frac - 0.5, -0.42, 0.42);
+    }
+  }
+
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
+    if (mode !== "playing") return;
+    const g = getManometerGeom();
+    const hitPad = g.tubeW * 0.9;
+    const inVert = e.clientY >= g.topY - 24 && e.clientY <= g.botY + 24;
+    if (inVert && Math.abs(e.clientX - g.leftX) <= hitPad) {
+      manometer.dragging = true;
+      manometer.dragSide = "left";
+      adjustManometerFromPointer(e.clientX, e.clientY);
+      return;
+    }
+    if (inVert && Math.abs(e.clientX - g.rightX) <= hitPad) {
+      manometer.dragging = true;
+      manometer.dragSide = "right";
+      adjustManometerFromPointer(e.clientX, e.clientY);
+      return;
+    }
     handleVent();
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!manometer.dragging || mode !== "playing") return;
+    adjustManometerFromPointer(e.clientX, e.clientY);
+  });
+
+  window.addEventListener("pointerup", () => {
+    manometer.dragging = false;
+    manometer.dragSide = null;
   });
 
   window.addEventListener("keydown", (e) => {
@@ -1171,6 +1469,8 @@
     if (e.code === "ArrowDown" || e.code === "KeyS") { keys.down = true; if (mode === "playing") e.preventDefault(); }
     if (e.code === "ArrowLeft" || e.code === "KeyA") { keys.left = true; if (mode === "playing") e.preventDefault(); }
     if (e.code === "ArrowRight" || e.code === "KeyD") { keys.right = true; if (mode === "playing") e.preventDefault(); }
+    if (e.code === "KeyQ") keys.tiltLeft = true;
+    if (e.code === "KeyE") keys.tiltRight = true;
 
     if (e.code === "Space") {
       if (mode === "playing") {
@@ -1190,6 +1490,8 @@
     if (e.code === "ArrowDown" || e.code === "KeyS") keys.down = false;
     if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
     if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+    if (e.code === "KeyQ") keys.tiltLeft = false;
+    if (e.code === "KeyE") keys.tiltRight = false;
   });
 
   // Boot
