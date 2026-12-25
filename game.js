@@ -141,11 +141,19 @@
   let pressureTanks = [];
 
   function initPressureTanks() {
-    pressureTanks = [
-      { id: "A", label: "TANK A", pressure: 42, xFrac: 0.12, yFrac: 0.5, w: 68, h: 120 },
-      { id: "B", label: "TANK B", pressure: 64, xFrac: 0.88, yFrac: 0.5, w: 68, h: 120 },
-      { id: "C", label: "CORE TANK", pressure: 52, xFrac: 0.5, yFrac: 0.14, w: 120, h: 42 },
-    ];
+    if (selectedLevel === 0) {
+      // Level 1 guided starter: two linked pressure tanks
+      pressureTanks = [
+        { id: "A", label: "TANK A", pressure: 40, xFrac: 0.13, yFrac: 0.52, w: 70, h: 124 },
+        { id: "B", label: "TANK B", pressure: 62, xFrac: 0.87, yFrac: 0.52, w: 70, h: 124 },
+      ];
+    } else {
+      pressureTanks = [
+        { id: "A", label: "TANK A", pressure: 42, xFrac: 0.12, yFrac: 0.5, w: 68, h: 120 },
+        { id: "B", label: "TANK B", pressure: 64, xFrac: 0.88, yFrac: 0.5, w: 68, h: 120 },
+        { id: "C", label: "CORE TANK", pressure: 52, xFrac: 0.5, yFrac: 0.14, w: 120, h: 42 },
+      ];
+    }
   }
 
   // Positive (+) and Negative (-) polarity blocks
@@ -154,12 +162,20 @@
   const BLOCK_SIZE = 44;
 
   function initPolarityBlocks() {
-    polarityBlocks = [
-      { id: 1, polarity: 1, x: Math.max(90, width * 0.14), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-      { id: 2, polarity: -1, x: Math.max(90, width * 0.22), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-      { id: 3, polarity: 1, x: Math.min(width - 90, width * 0.86), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-      { id: 4, polarity: -1, x: Math.min(width - 90, width * 0.78), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-    ];
+    if (selectedLevel === 0) {
+      // Level 1 guided starter: one clear + / - pair
+      polarityBlocks = [
+        { id: 1, polarity: 1, x: Math.max(110, width * 0.24), y: height * 0.3, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 2, polarity: -1, x: Math.min(width - 110, width * 0.76), y: height * 0.3, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+      ];
+    } else {
+      polarityBlocks = [
+        { id: 1, polarity: 1, x: Math.max(90, width * 0.14), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 2, polarity: -1, x: Math.max(90, width * 0.22), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 3, polarity: 1, x: Math.min(width - 90, width * 0.86), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 4, polarity: -1, x: Math.min(width - 90, width * 0.78), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+      ];
+    }
     draggedBlock = null;
   }
 
@@ -980,7 +996,7 @@
   }
 
   function updatePressureTanks(dt) {
-    if (pressureTanks.length < 3) return;
+    if (pressureTanks.length < 2) return;
     const leftManoPSI = clamp(0.5 - manometer.offset, 0.08, 0.92) * 100;
     const rightManoPSI = clamp(0.5 + manometer.offset, 0.08, 0.92) * 100;
     const bridges = getActiveBridgeCount();
@@ -988,15 +1004,17 @@
 
     const tankA = pressureTanks[0];
     const tankB = pressureTanks[1];
-    const tankC = pressureTanks[2];
+    const tankC = pressureTanks[2] || null;
 
     // Tank A tracks left arm pressure, Tank B tracks right arm pressure
     tankA.pressure += ((leftManoPSI - tankA.pressure) * 1.4 - relief * 0.4) * dt;
     tankB.pressure += ((rightManoPSI - tankB.pressure) * 1.4 - relief * 0.4) * dt;
 
     // Core tank receives average linked pressure minus stabilization relief
-    const avg = (tankA.pressure + tankB.pressure) * 0.5;
-    tankC.pressure += ((avg - tankC.pressure) * 0.9 + (manometer.balanced ? -6 : 2.5) - relief * 0.6) * dt;
+    if (tankC) {
+      const avg = (tankA.pressure + tankB.pressure) * 0.5;
+      tankC.pressure += ((avg - tankC.pressure) * 0.9 + (manometer.balanced ? -6 : 2.5) - relief * 0.6) * dt;
+    }
 
     for (const t of pressureTanks) {
       t.pressure = clamp(t.pressure, 8, 100);
@@ -1864,7 +1882,7 @@
   }
 
   function renderPressureTanks() {
-    if (mode !== "playing" || pressureTanks.length < 3) return;
+    if (mode !== "playing" || pressureTanks.length < 2) return;
     const g = getManometerGeom();
 
     const getTankColor = (psi) => {
@@ -1884,8 +1902,6 @@
     const ay = pressureTanks[0].yFrac * height;
     const bx = pressureTanks[1].xFrac * width;
     const by = pressureTanks[1].yFrac * height;
-    const cx = pressureTanks[2].xFrac * width;
-    const cy = pressureTanks[2].yFrac * height;
 
     // Tank A -> Left manometer arm
     ctx.beginPath();
@@ -1899,13 +1915,17 @@
     ctx.lineTo(g.rightX, g.topY + 24);
     ctx.stroke();
 
-    // Core tank -> Both arms
-    ctx.beginPath();
-    ctx.moveTo(cx - 40, cy + pressureTanks[2].h * 0.5);
-    ctx.lineTo(g.leftX, g.topY - 4);
-    ctx.moveTo(cx + 40, cy + pressureTanks[2].h * 0.5);
-    ctx.lineTo(g.rightX, g.topY - 4);
-    ctx.stroke();
+    // Core tank -> Both arms (Levels 2 & 3)
+    if (pressureTanks[2]) {
+      const cx = pressureTanks[2].xFrac * width;
+      const cy = pressureTanks[2].yFrac * height;
+      ctx.beginPath();
+      ctx.moveTo(cx - 40, cy + pressureTanks[2].h * 0.5);
+      ctx.lineTo(g.leftX, g.topY - 4);
+      ctx.moveTo(cx + 40, cy + pressureTanks[2].h * 0.5);
+      ctx.lineTo(g.rightX, g.topY - 4);
+      ctx.stroke();
+    }
     ctx.restore();
 
     // Render each tank body and its overhead pressure meter
@@ -1982,6 +2002,41 @@
     }
   }
 
+  function renderLevel1Guide() {
+    if (mode !== "playing" || selectedLevel !== 0) return;
+    const bridgeCount = getActiveBridgeCount();
+    let msg = "";
+    if (!manometer.balanced && score < 10) {
+      msg = "STEP 1: Drag the U-tube or hold Q / E to equalize pressure (50 / 50 PSI)";
+    } else if (bridgeCount === 0) {
+      msg = "STEP 2: Drag or push the + and − blocks together to lock a stable bridge";
+    } else {
+      msg = "GREAT! Systems stabilized — keep pressure balanced & explore with WASD / Arrows";
+    }
+
+    ctx.save();
+    ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
+    const padX = 20;
+    const tw = ctx.measureText(msg).width;
+    const bw = tw + padX * 2;
+    const bx = width * 0.5 - bw * 0.5;
+    const by = height - 48;
+
+    ctx.fillStyle = "rgba(12, 10, 14, 0.82)";
+    ctx.strokeStyle = bridgeCount > 0 ? "rgba(74, 222, 128, 0.7)" : "rgba(255, 179, 71, 0.6)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, 32, 999);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = bridgeCount > 0 ? "#86efac" : "#ffe599";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(msg, width * 0.5, by + 16.5);
+    ctx.restore();
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -1994,6 +2049,7 @@
     renderManometer();
     renderPolarityBlocks();
     renderPlayer();
+    renderLevel1Guide();
 
     // Particles
     for (const p of particles) {
