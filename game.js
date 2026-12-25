@@ -192,6 +192,20 @@
     }
   }
 
+  // Active shattering volcanic glass cleavage planes (Levels 2 & 3)
+  let cleavagePlanes = [];
+
+  function initCleavagePlanes() {
+    if (selectedLevel === 0) {
+      cleavagePlanes = [];
+      return;
+    }
+    cleavagePlanes = [
+      { xFrac: 0.25, yFrac: 0.62, w: 118, h: 24, timer: 5.5, maxTimer: 6.5, broken: false, respawn: 0 },
+      { xFrac: 0.75, yFrac: 0.62, w: 118, h: 24, timer: 3.5, maxTimer: 6.5, broken: false, respawn: 0 },
+    ];
+  }
+
   // Positive (+) and Negative (-) polarity blocks
   let polarityBlocks = [];
   let draggedBlock = null;
@@ -534,6 +548,7 @@
     player.facing = 1;
     player.hitGlow = 0;
     initPressureTanks();
+    initCleavagePlanes();
     initPolarityBlocks();
     resetTutorial();
     randomizeZone();
@@ -1115,11 +1130,46 @@
     }
   }
 
+  function updateCleavagePlanes(dt) {
+    for (const p of cleavagePlanes) {
+      const px = p.xFrac * width;
+      const py = p.yFrac * height;
+      if (p.broken) {
+        p.respawn -= dt;
+        if (p.respawn <= 0) {
+          p.broken = false;
+          p.timer = p.maxTimer;
+        }
+        continue;
+      }
+
+      p.timer -= dt;
+      if (p.timer <= 0) {
+        p.broken = true;
+        p.respawn = 4.2;
+        shake = Math.max(shake, 8);
+        spawnParticles(px, py, 20, "#7dd3fc", 70, 240);
+        spawnText("SHATTER!", px, py - 18, "#bae6fd", 16);
+        playMiss();
+
+        // Nudge any unlocked polarity blocks resting near the shattered plane
+        for (const b of polarityBlocks) {
+          if (b.pairedWith !== null || draggedBlock === b) continue;
+          if (Math.abs(b.x - px) < p.w * 0.65 && Math.abs(b.y - py) < 52) {
+            b.vx += (b.x < px ? -1 : 1) * 140;
+            b.vy -= 90;
+          }
+        }
+      }
+    }
+  }
+
   function update(dt, nowSec) {
     updateManometer(dt);
     if (mode === "playing") {
       elapsedTime += dt;
       updatePlayer(dt);
+      updateCleavagePlanes(dt);
       updatePolarityBlocks(dt);
       updatePressureTanks(dt);
       updateHUD();
@@ -2222,6 +2272,54 @@
     ctx.restore();
   }
 
+  function renderCleavagePlanes() {
+    if (mode !== "playing" || cleavagePlanes.length === 0) return;
+
+    for (const p of cleavagePlanes) {
+      if (p.broken) continue;
+      const px = p.xFrac * width;
+      const py = p.yFrac * height;
+      const hw = p.w * 0.5;
+      const hh = p.h * 0.5;
+      const warn = clamp(1 - p.timer / 2.6, 0, 1); // 0 = safe, 1 = about to shatter
+      const jitter = warn > 0.15 ? (Math.random() - 0.5) * warn * 5 : 0;
+
+      ctx.save();
+      ctx.translate(px + jitter, py + jitter * 0.5);
+
+      const grad = ctx.createLinearGradient(-hw, -hh, hw, hh);
+      grad.addColorStop(0, warn > 0.3 ? "rgba(255, 92, 119, 0.55)" : "rgba(56, 189, 248, 0.48)");
+      grad.addColorStop(1, "rgba(15, 23, 42, 0.88)");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = warn > 0.3 ? "#ff5c77" : "#7dd3fc";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, p.w, p.h, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Animated fracture crack lines during warning phase
+      if (warn > 0.05) {
+        ctx.strokeStyle = `rgba(255, 241, 194, ${0.4 + warn * 0.6})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-hw * 0.45, -hh);
+        ctx.lineTo(-hw * 0.1, 2);
+        ctx.lineTo(hw * 0.25, hh);
+        ctx.moveTo(hw * 0.2, -hh);
+        ctx.lineTo(-hw * 0.05, 4);
+        ctx.stroke();
+
+        ctx.font = "800 9px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = "#ffe599";
+        ctx.textAlign = "center";
+        ctx.fillText(`CRACK ${p.timer.toFixed(1)}s`, 0, -hh - 8);
+      }
+
+      ctx.restore();
+    }
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -2231,6 +2329,7 @@
     }
 
     renderPressureTanks();
+    renderCleavagePlanes();
     renderManometer();
     renderPolarityBlocks();
     renderPlayer();
