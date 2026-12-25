@@ -544,6 +544,57 @@
     initVolcanicScene();
   }
 
+  // Reusable circle vs axis-aligned rectangle collision resolver
+  function resolveCircleRect(entity, rx, ry, rw, rh, bounce = 0) {
+    const nearestX = clamp(entity.x, rx, rx + rw);
+    const nearestY = clamp(entity.y, ry, ry + rh);
+    const dx = entity.x - nearestX;
+    const dy = entity.y - nearestY;
+    const dist = Math.hypot(dx, dy);
+    if (dist < entity.r && dist > 0.0001) {
+      const push = entity.r - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      entity.x += nx * push;
+      entity.y += ny * push;
+      const dot = entity.vx * nx + entity.vy * ny;
+      if (dot < 0) {
+        entity.vx -= (1 + bounce) * dot * nx;
+        entity.vy -= (1 + bounce) * dot * ny;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // Reusable circle vs line segment collision (for locked stable bridges)
+  function resolveCircleSegment(entity, x1, y1, x2, y2, thickness) {
+    const abx = x2 - x1;
+    const aby = y2 - y1;
+    const abLenSq = abx * abx + aby * aby || 1;
+    const t = clamp(((entity.x - x1) * abx + (entity.y - y1) * aby) / abLenSq, 0, 1);
+    const cx = x1 + abx * t;
+    const cy = y1 + aby * t;
+    const dx = entity.x - cx;
+    const dy = entity.y - cy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = entity.r + thickness * 0.5;
+    if (dist < minDist && dist > 0.0001) {
+      const push = minDist - dist;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      entity.x += nx * push;
+      entity.y += ny * push;
+      const dot = entity.vx * nx + entity.vy * ny;
+      if (dot < 0) {
+        entity.vx -= dot * nx;
+        entity.vy -= dot * ny;
+      }
+      return true;
+    }
+    return false;
+  }
+
   function updatePlayer(dt) {
     let ix = 0;
     let iy = 0;
@@ -629,21 +680,32 @@
     for (const pipe of pipes) {
       const isLeft = pipe.side === "left";
       const rx = isLeft ? 0 : width - pipe.len;
-      const rw = pipe.len;
       const ry = pipe.y - pipe.r;
-      const rh = pipe.r * 2;
-      const nearestX = clamp(player.x, rx, rx + rw);
-      const nearestY = clamp(player.y, ry, ry + rh);
-      const px = player.x - nearestX;
-      const py = player.y - nearestY;
-      const pDist = Math.hypot(px, py);
-      if (pDist < player.r && pDist > 0.001) {
-        const push = player.r - pDist;
-        const nx = px / pDist;
-        const ny = py / pDist;
-        player.x += nx * push;
-        player.y += ny * push;
+      if (resolveCircleRect(player, rx, ry, pipe.len, pipe.r * 2, 0.1)) {
         player.hitGlow = 0.6;
+      }
+    }
+
+    // 4. AABB collision against linked pressure tanks
+    for (const t of pressureTanks) {
+      const rx = t.xFrac * width - t.w * 0.5;
+      const ry = t.yFrac * height - t.h * 0.5;
+      if (resolveCircleRect(player, rx, ry, t.w, t.h, 0.12)) {
+        player.hitGlow = 0.8;
+      }
+    }
+
+    // 5. Collision against locked stable bridge girders
+    for (let i = 0; i < polarityBlocks.length; i++) {
+      const a = polarityBlocks[i];
+      if (a.pairedWith === null) continue;
+      for (let j = i + 1; j < polarityBlocks.length; j++) {
+        const b = polarityBlocks[j];
+        if (a.pairedWith === b.id) {
+          if (resolveCircleSegment(player, a.x, a.y, b.x, b.y, 14)) {
+            player.hitGlow = 0.7;
+          }
+        }
       }
     }
   }
@@ -839,6 +901,45 @@
       // Clamp to screen bounds above lava river
       b.x = clamp(b.x, half + 10, width - half - 10);
       b.y = clamp(b.y, half + 74, height * 0.9 - half);
+
+      // Keep polarity blocks from overlapping industrial pipes
+      const bProxy = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: half };
+      for (const pipe of pipes) {
+        const isLeft = pipe.side === "left";
+        const rx = isLeft ? 0 : width - pipe.len;
+        resolveCircleRect(bProxy, rx, pipe.y - pipe.r, pipe.len, pipe.r * 2, 0.2);
+      }
+
+      // Keep polarity blocks from overlapping linked pressure tanks
+      for (const t of pressureTanks) {
+        const rx = t.xFrac * width - t.w * 0.5;
+        const ry = t.yFrac * height - t.h * 0.5;
+        resolveCircleRect(bProxy, rx, ry, t.w, t.h, 0.2);
+      }
+
+      b.x = bProxy.x;
+      b.y = bProxy.y;
+      b.vx = bProxy.vx;
+      b.vy = bProxy.vy;
+    }
+
+    // Solid block-to-block separation to prevent overlapping
+    for (let i = 0; i < polarityBlocks.length; i++) {
+      const a = polarityBlocks[i];
+      for (let j = i + 1; j < polarityBlocks.length; j++) {
+        const b = polarityBlocks[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const minSep = BLOCK_SIZE;
+        if (dist < minSep) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const overlap = (minSep - dist) * 0.5;
+          if (draggedBlock !== a) { a.x -= nx * overlap; a.y -= ny * overlap; }
+          if (draggedBlock !== b) { b.x += nx * overlap; b.y += ny * overlap; }
+        }
+      }
     }
   }
 
