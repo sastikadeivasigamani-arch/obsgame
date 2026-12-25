@@ -131,6 +131,21 @@
     tiltRight: false,
   };
 
+  // Positive (+) and Negative (-) polarity blocks
+  let polarityBlocks = [];
+  let draggedBlock = null;
+  const BLOCK_SIZE = 44;
+
+  function initPolarityBlocks() {
+    polarityBlocks = [
+      { id: 1, polarity: 1, x: Math.max(90, width * 0.14), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+      { id: 2, polarity: -1, x: Math.max(90, width * 0.22), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+      { id: 3, polarity: 1, x: Math.min(width - 90, width * 0.86), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+      { id: 4, polarity: -1, x: Math.min(width - 90, width * 0.78), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+    ];
+    draggedBlock = null;
+  }
+
   // 2D Player character (Obsidian Quarry Operator)
   const player = {
     x: 200,
@@ -415,6 +430,7 @@
     player.vy = 0;
     player.facing = 1;
     player.hitGlow = 0;
+    initPolarityBlocks();
     randomizeZone();
     updateHUD();
     showScreen("playing");
@@ -712,10 +728,100 @@
     }
   }
 
+  function updatePolarityBlocks(dt) {
+    const magnetRange = 175;
+    const snapDist = BLOCK_SIZE + 4;
+
+    // Pairwise attraction (opposite polarity) & gentle repulsion (same polarity)
+    for (let i = 0; i < polarityBlocks.length; i++) {
+      const a = polarityBlocks[i];
+      for (let j = i + 1; j < polarityBlocks.length; j++) {
+        const b = polarityBlocks[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const nx = dx / dist;
+        const ny = dy / dist;
+
+        if (a.polarity !== b.polarity) {
+          // Opposite polarity attracts
+          if (dist < magnetRange && a.pairedWith === null && b.pairedWith === null) {
+            const pull = (1 - dist / magnetRange) * 620 * dt;
+            if (draggedBlock !== a) { a.vx += nx * pull; a.vy += ny * pull; }
+            if (draggedBlock !== b) { b.vx -= nx * pull; b.vy -= ny * pull; }
+            a.glow = Math.max(a.glow, 1 - dist / magnetRange);
+            b.glow = Math.max(b.glow, 1 - dist / magnetRange);
+
+            if (dist <= snapDist) {
+              a.pairedWith = b.id;
+              b.pairedWith = a.id;
+              const mx = (a.x + b.x) * 0.5;
+              const my = (a.y + b.y) * 0.5;
+              a.x = mx - nx * (BLOCK_SIZE * 0.52);
+              a.y = my - ny * (BLOCK_SIZE * 0.52);
+              b.x = mx + nx * (BLOCK_SIZE * 0.52);
+              b.y = my + ny * (BLOCK_SIZE * 0.52);
+              a.vx = b.vx = a.vy = b.vy = 0;
+
+              score += 25;
+              if (score > best) {
+                best = score;
+                localStorage.setItem(STORAGE_KEY, String(best));
+              }
+              spawnParticles(mx, my, 22, "#a78bfa", 60, 220);
+              spawnText("PAIRED +25", mx, my - 28, "#e9d5ff", 22);
+              playPerfect();
+              updateHUD();
+            }
+          }
+        } else if (dist < snapDist * 1.35) {
+          // Same polarity gently repels
+          const push = (1 - dist / (snapDist * 1.35)) * 280 * dt;
+          if (draggedBlock !== a) { a.vx -= nx * push; a.vy -= ny * push; }
+          if (draggedBlock !== b) { b.vx += nx * push; b.vy += ny * push; }
+        }
+      }
+    }
+
+    // Player pushing & physics integration
+    const half = BLOCK_SIZE * 0.5;
+    for (const b of polarityBlocks) {
+      b.glow = Math.max(0, b.glow - dt * 2.5);
+
+      if (draggedBlock !== b) {
+        // Player can push blocks smoothly
+        const pdx = b.x - player.x;
+        const pdy = b.y - player.y;
+        const pDist = Math.hypot(pdx, pdy) || 0.001;
+        const touch = player.r + half;
+        if (pDist < touch) {
+          const nx = pdx / pDist;
+          const ny = pdy / pDist;
+          const overlap = touch - pDist;
+          b.x += nx * overlap * 0.85;
+          b.y += ny * overlap * 0.85;
+          b.vx += player.vx * 0.45;
+          b.vy += player.vy * 0.45;
+        }
+
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        const damp = Math.exp(-6.5 * dt);
+        b.vx *= damp;
+        b.vy *= damp;
+      }
+
+      // Clamp to screen bounds above lava river
+      b.x = clamp(b.x, half + 10, width - half - 10);
+      b.y = clamp(b.y, half + 74, height * 0.9 - half);
+    }
+  }
+
   function update(dt, nowSec) {
     updateManometer(dt);
     if (mode === "playing") {
       updatePlayer(dt);
+      updatePolarityBlocks(dt);
       pressure += direction * speed * dt;
       if (pressure >= 1) {
         pressure = 1;
@@ -1459,6 +1565,68 @@
     ctx.restore();
   }
 
+  function renderPolarityBlocks() {
+    if (mode !== "playing") return;
+
+    // Draw glowing magnetic link arcs between attracting or paired blocks
+    for (let i = 0; i < polarityBlocks.length; i++) {
+      const a = polarityBlocks[i];
+      for (let j = i + 1; j < polarityBlocks.length; j++) {
+        const b = polarityBlocks[j];
+        if (a.polarity === b.polarity) continue;
+        const dist = Math.hypot(b.x - a.x, b.y - a.y);
+        const isPaired = a.pairedWith === b.id;
+        if (isPaired || (a.pairedWith === null && b.pairedWith === null && dist < 175)) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = isPaired ? "#4ade80" : `rgba(216, 180, 254, ${0.25 + (1 - dist / 175) * 0.6})`;
+          ctx.lineWidth = isPaired ? 5 : 2.5;
+          ctx.shadowColor = isPaired ? "#4ade80" : "#c084fc";
+          ctx.shadowBlur = 14;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
+    const half = BLOCK_SIZE * 0.5;
+    for (const b of polarityBlocks) {
+      const isPos = b.polarity > 0;
+      const baseColor = isPos ? "#ffb347" : "#38bdf8";
+      const darkColor = isPos ? "#7c2d12" : "#0c4a6e";
+      const symbol = isPos ? "+" : "−";
+
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.shadowColor = b.pairedWith !== null ? "#4ade80" : baseColor;
+      ctx.shadowBlur = b.pairedWith !== null ? 18 : 10 + b.glow * 16;
+
+      // Block body
+      const grad = ctx.createLinearGradient(-half, -half, half, half);
+      grad.addColorStop(0, baseColor);
+      grad.addColorStop(1, darkColor);
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = b.pairedWith !== null ? "#86efac" : isPos ? "#fff1c2" : "#e0f2fe";
+      ctx.lineWidth = draggedBlock === b ? 3 : 2;
+      ctx.beginPath();
+      ctx.roundRect(-half, -half, BLOCK_SIZE, BLOCK_SIZE, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Polarity symbol
+      ctx.shadowBlur = 0;
+      ctx.font = "900 28px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#0a0a0f";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(symbol, 0, 1);
+
+      ctx.restore();
+    }
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -1468,6 +1636,7 @@
     }
 
     renderManometer();
+    renderPolarityBlocks();
     renderPlayer();
 
     // Particles
@@ -1565,6 +1734,20 @@
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     if (mode !== "playing") return;
+
+    // 1. Check polarity block drag first
+    const half = BLOCK_SIZE * 0.5 + 4;
+    for (let i = polarityBlocks.length - 1; i >= 0; i--) {
+      const b = polarityBlocks[i];
+      if (Math.abs(e.clientX - b.x) <= half && Math.abs(e.clientY - b.y) <= half) {
+        draggedBlock = b;
+        b.vx = 0;
+        b.vy = 0;
+        return;
+      }
+    }
+
+    // 2. Check U-tube manometer drag
     const g = getManometerGeom();
     const hitPad = g.tubeW * 0.9;
     const inVert = e.clientY >= g.topY - 24 && e.clientY <= g.botY + 24;
@@ -1584,11 +1767,18 @@
   });
 
   window.addEventListener("pointermove", (e) => {
-    if (!manometer.dragging || mode !== "playing") return;
+    if (mode !== "playing") return;
+    if (draggedBlock) {
+      draggedBlock.x = clamp(e.clientX, BLOCK_SIZE * 0.5 + 10, width - BLOCK_SIZE * 0.5 - 10);
+      draggedBlock.y = clamp(e.clientY, BLOCK_SIZE * 0.5 + 74, height * 0.9 - BLOCK_SIZE * 0.5);
+      return;
+    }
+    if (!manometer.dragging) return;
     adjustManometerFromPointer(e.clientX, e.clientY);
   });
 
   window.addEventListener("pointerup", () => {
+    draggedBlock = null;
     manometer.dragging = false;
     manometer.dragSide = null;
   });
