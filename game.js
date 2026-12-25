@@ -127,6 +127,23 @@
     driftDir: 1,
   };
 
+  // Interactive tutorial progress flags for Level 1
+  const tutorial = {
+    moved: false,
+    adjustedTube: false,
+    balanced: false,
+    touchedBlock: false,
+    builtBridge: false,
+  };
+
+  function resetTutorial() {
+    tutorial.moved = false;
+    tutorial.adjustedTube = false;
+    tutorial.balanced = false;
+    tutorial.touchedBlock = false;
+    tutorial.builtBridge = false;
+  }
+
   // Keyboard input state
   const keys = {
     up: false,
@@ -495,6 +512,7 @@
     player.hitGlow = 0;
     initPressureTanks();
     initPolarityBlocks();
+    resetTutorial();
     randomizeZone();
     updateHUD();
     showScreen("playing");
@@ -2004,33 +2022,90 @@
 
   function renderLevel1Guide() {
     if (mode !== "playing" || selectedLevel !== 0) return;
-    const bridgeCount = getActiveBridgeCount();
+
+    // Update interactive completion flags automatically
+    if (Math.hypot(player.vx, player.vy) > 40) tutorial.moved = true;
+    if (manometer.dragging || keys.tiltLeft || keys.tiltRight) tutorial.adjustedTube = true;
+    if (manometer.balanced) tutorial.balanced = true;
+    if (draggedBlock) tutorial.touchedBlock = true;
+    if (getActiveBridgeCount() > 0) tutorial.builtBridge = true;
+
+    const pulseRing = 0.65 + 0.35 * Math.sin(performance.now() * 0.008);
+    const drawHighlight = (x, y, r, color = "#ffd166") => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x, y, r + pulseRing * 8, 0, Math.PI * 2);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.45 + pulseRing * 0.45;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const g = getManometerGeom();
     let msg = "";
-    if (!manometer.balanced && score < 10) {
-      msg = "STEP 1: Drag the U-tube or hold Q / E to equalize pressure (50 / 50 PSI)";
-    } else if (bridgeCount === 0) {
-      msg = "STEP 2: Drag or push the + and − blocks together to lock a stable bridge";
+    let stepNum = 0;
+
+    if (!tutorial.moved) {
+      stepNum = 1;
+      msg = "1/5 MOVE: Use WASD or Arrow Keys to move your operator";
+      drawHighlight(player.x, player.y, player.r + 8, "#ffd166");
+    } else if (!tutorial.adjustedTube) {
+      stepNum = 2;
+      msg = "2/5 MANOMETER: Drag either U-tube arm or hold Q / E";
+      drawHighlight(g.leftX, g.topY + g.colH * 0.4, g.tubeW * 0.9, "#38bdf8");
+      drawHighlight(g.rightX, g.topY + g.colH * 0.4, g.tubeW * 0.9, "#ffb347");
+    } else if (!tutorial.balanced) {
+      stepNum = 3;
+      msg = "3/5 BALANCE: Match both columns near 50 / 50 PSI";
+      drawHighlight(g.cx, g.botY - g.colH * 0.5, 42, "#4ade80");
+    } else if (!tutorial.touchedBlock) {
+      stepNum = 4;
+      msg = "4/5 POLARITY: Click & drag a + or − block";
+      for (const b of polarityBlocks) {
+        drawHighlight(b.x, b.y, BLOCK_SIZE * 0.72, b.polarity > 0 ? "#ffb347" : "#38bdf8");
+      }
+    } else if (!tutorial.builtBridge) {
+      stepNum = 5;
+      msg = "5/5 BRIDGE: Bring + and − blocks together to lock a bridge";
+      if (polarityBlocks.length >= 2) {
+        const a = polarityBlocks[0];
+        const b = polarityBlocks[1];
+        drawHighlight(a.x, a.y, BLOCK_SIZE * 0.72, "#ffb347");
+        drawHighlight(b.x, b.y, BLOCK_SIZE * 0.72, "#38bdf8");
+        ctx.save();
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = "rgba(134, 239, 172, 0.75)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else {
-      msg = "GREAT! Systems stabilized — keep pressure balanced & explore with WASD / Arrows";
+      msg = "TUTORIAL COMPLETE! Keep pressure balanced & stabilize the quarry";
     }
 
     ctx.save();
     ctx.font = "700 13px 'Segoe UI', system-ui, sans-serif";
-    const padX = 20;
+    const padX = 22;
     const tw = ctx.measureText(msg).width;
     const bw = tw + padX * 2;
     const bx = width * 0.5 - bw * 0.5;
     const by = height - 48;
 
-    ctx.fillStyle = "rgba(12, 10, 14, 0.82)";
-    ctx.strokeStyle = bridgeCount > 0 ? "rgba(74, 222, 128, 0.7)" : "rgba(255, 179, 71, 0.6)";
+    ctx.fillStyle = "rgba(12, 10, 14, 0.86)";
+    ctx.strokeStyle = stepNum === 0 ? "rgba(74, 222, 128, 0.8)" : "rgba(255, 195, 95, 0.75)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, 32, 999);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = bridgeCount > 0 ? "#86efac" : "#ffe599";
+    ctx.fillStyle = stepNum === 0 ? "#86efac" : "#ffe599";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(msg, width * 0.5, by + 16.5);
