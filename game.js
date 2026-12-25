@@ -131,6 +131,17 @@
     tiltRight: false,
   };
 
+  // Multiple linked pressure tanks connected to the manometer
+  let pressureTanks = [];
+
+  function initPressureTanks() {
+    pressureTanks = [
+      { id: "A", label: "TANK A", pressure: 42, xFrac: 0.12, yFrac: 0.5, w: 68, h: 120 },
+      { id: "B", label: "TANK B", pressure: 64, xFrac: 0.88, yFrac: 0.5, w: 68, h: 120 },
+      { id: "C", label: "CORE TANK", pressure: 52, xFrac: 0.5, yFrac: 0.14, w: 120, h: 42 },
+    ];
+  }
+
   // Positive (+) and Negative (-) polarity blocks
   let polarityBlocks = [];
   let draggedBlock = null;
@@ -430,6 +441,7 @@
     player.vy = 0;
     player.facing = 1;
     player.hitGlow = 0;
+    initPressureTanks();
     initPolarityBlocks();
     randomizeZone();
     updateHUD();
@@ -830,11 +842,36 @@
     }
   }
 
+  function updatePressureTanks(dt) {
+    if (pressureTanks.length < 3) return;
+    const leftManoPSI = clamp(0.5 - manometer.offset, 0.08, 0.92) * 100;
+    const rightManoPSI = clamp(0.5 + manometer.offset, 0.08, 0.92) * 100;
+    const bridges = getActiveBridgeCount();
+    const relief = bridges * 2.2; // stable bridges help bleed excess pressure
+
+    const tankA = pressureTanks[0];
+    const tankB = pressureTanks[1];
+    const tankC = pressureTanks[2];
+
+    // Tank A tracks left arm pressure, Tank B tracks right arm pressure
+    tankA.pressure += ((leftManoPSI - tankA.pressure) * 1.4 - relief * 0.4) * dt;
+    tankB.pressure += ((rightManoPSI - tankB.pressure) * 1.4 - relief * 0.4) * dt;
+
+    // Core tank receives average linked pressure minus stabilization relief
+    const avg = (tankA.pressure + tankB.pressure) * 0.5;
+    tankC.pressure += ((avg - tankC.pressure) * 0.9 + (manometer.balanced ? -6 : 2.5) - relief * 0.6) * dt;
+
+    for (const t of pressureTanks) {
+      t.pressure = clamp(t.pressure, 8, 100);
+    }
+  }
+
   function update(dt, nowSec) {
     updateManometer(dt);
     if (mode === "playing") {
       updatePlayer(dt);
       updatePolarityBlocks(dt);
+      updatePressureTanks(dt);
       pressure += direction * speed * dt;
       if (pressure >= 1) {
         pressure = 1;
@@ -1687,6 +1724,125 @@
     }
   }
 
+  function renderPressureTanks() {
+    if (mode !== "playing" || pressureTanks.length < 3) return;
+    const g = getManometerGeom();
+
+    const getTankColor = (psi) => {
+      if (psi < 30) return "#38bdf8";
+      if (psi > 72) return "#ff5c77";
+      return "#4ade80";
+    };
+
+    // Draw connecting manifold pipes from tanks to manometer
+    ctx.save();
+    ctx.strokeStyle = "rgba(95, 78, 68, 0.85)";
+    ctx.lineWidth = 10;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    const ax = pressureTanks[0].xFrac * width;
+    const ay = pressureTanks[0].yFrac * height;
+    const bx = pressureTanks[1].xFrac * width;
+    const by = pressureTanks[1].yFrac * height;
+    const cx = pressureTanks[2].xFrac * width;
+    const cy = pressureTanks[2].yFrac * height;
+
+    // Tank A -> Left manometer arm
+    ctx.beginPath();
+    ctx.moveTo(ax + pressureTanks[0].w * 0.5, ay);
+    ctx.lineTo(g.leftX, g.topY + 24);
+    ctx.stroke();
+
+    // Tank B -> Right manometer arm
+    ctx.beginPath();
+    ctx.moveTo(bx - pressureTanks[1].w * 0.5, by);
+    ctx.lineTo(g.rightX, g.topY + 24);
+    ctx.stroke();
+
+    // Core tank -> Both arms
+    ctx.beginPath();
+    ctx.moveTo(cx - 40, cy + pressureTanks[2].h * 0.5);
+    ctx.lineTo(g.leftX, g.topY - 4);
+    ctx.moveTo(cx + 40, cy + pressureTanks[2].h * 0.5);
+    ctx.lineTo(g.rightX, g.topY - 4);
+    ctx.stroke();
+    ctx.restore();
+
+    // Render each tank body and its overhead pressure meter
+    for (const t of pressureTanks) {
+      const tx = t.xFrac * width;
+      const ty = t.yFrac * height;
+      const hw = t.w * 0.5;
+      const hh = t.h * 0.5;
+      const psi = Math.round(t.pressure);
+      const col = getTankColor(psi);
+      const frac = clamp(t.pressure / 100, 0.05, 1);
+
+      ctx.save();
+      ctx.translate(tx, ty);
+
+      // Tank obsidian metallic shell
+      const shell = ctx.createLinearGradient(-hw, -hh, hw, hh);
+      shell.addColorStop(0, "#2a2529");
+      shell.addColorStop(0.5, "#141216");
+      shell.addColorStop(1, "#0b090c");
+      ctx.fillStyle = shell;
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, t.w, t.h, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      // Internal glowing liquid window
+      const pad = 8;
+      const iw = t.w - pad * 2;
+      const ih = t.h - pad * 2;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+      ctx.beginPath();
+      ctx.roundRect(-iw * 0.5, -ih * 0.5, iw, ih, 8);
+      ctx.fill();
+
+      const fillH = ih * frac;
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      ctx.roundRect(-iw * 0.5, ih * 0.5 - fillH, iw, fillH, 6);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Center tank ID label
+      ctx.font = "800 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#fff8ee";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(t.label, 0, 0);
+
+      // Overhead pressure meter bar & readout
+      const mw = Math.max(66, t.w);
+      const my = -hh - 20;
+      ctx.fillStyle = "rgba(10, 12, 18, 0.85)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(-mw * 0.5, my, mw, 9, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.roundRect(-mw * 0.5 + 1.5, my + 1.5, (mw - 3) * frac, 6, 3);
+      ctx.fill();
+
+      ctx.font = "800 12px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = col;
+      ctx.fillText(`${psi} PSI`, 0, my - 10);
+
+      ctx.restore();
+    }
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -1695,6 +1851,7 @@
       ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
     }
 
+    renderPressureTanks();
     renderManometer();
     renderPolarityBlocks();
     renderPlayer();
