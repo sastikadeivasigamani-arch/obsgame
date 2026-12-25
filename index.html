@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Obsidian Manometer</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="gameCanvas" aria-label="Obsidian Manometer Game Canvas"></canvas>
+
+    <!-- HUD -->
+    <header id="hud" class="hud hidden">
+      <div class="hud-group">
+        <div class="hud-stat">
+          <span class="hud-label">SCORE</span>
+          <span id="scoreVal" class="hud-value">0</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">BEST</span>
+          <span id="bestVal" class="hud-value accent">0</span>
+        </div>
+      </div>
+
+      <div class="hud-group center">
+        <div id="comboBadge" class="combo-badge hidden">x1</div>
+      </div>
+
+      <div class="hud-group right">
+        <div id="seals" class="seals" aria-label="Seals remaining"></div>
+        <button id="muteBtn" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- Start Overlay -->
+    <section id="startOverlay" class="overlay">
+      <div class="panel">
+        <div class="eyebrow">VOLCANIC PRESSURE ARCADE</div>
+        <h1>Obsidian Manometer</h1>
+        <p class="subtitle">
+          Release pressure when the needle sweeps through the glowing amber zone.
+          Chain perfect vents before the vessel hits redline.
+        </p>
+        <div class="controls-hint">
+          <span><kbd>SPACE</kbd> / <kbd>CLICK</kbd> / <kbd>TAP</kbd> to Vent</span>
+        </div>
+        <button id="startBtn" class="primary-btn" type="button">START PRESSURE</button>
+        <div class="best-line">Best Score: <span id="startBest">0</span></div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameOverOverlay" class="overlay hidden">
+      <div class="panel">
+        <div class="eyebrow danger">CONTAINMENT BREACHED</div>
+        <h2>Vessel Blowout</h2>
+        <div class="results-grid">
+          <div class="result-box">
+            <span class="hud-label">SCORE</span>
+            <span id="finalScore" class="result-num">0</span>
+          </div>
+          <div class="result-box">
+            <span class="hud-label">BEST</span>
+            <span id="finalBest" class="result-num accent">0</span>
+          </div>
+          <div class="result-box">
+            <span class="hud-label">MAX COMBO</span>
+            <span id="finalCombo" class="result-num">x1</span>
+          </div>
+        </div>
+        <button id="restartBtn" class="primary-btn" type="button">RE-PRESSURIZE</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
