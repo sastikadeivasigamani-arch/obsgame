@@ -110,11 +110,15 @@
   // U-shaped vitric-edge manometer state
   // leftLevel + rightLevel = 1.0 (conserved liquid volume)
   const manometer = {
-    offset: 0.14, // -0.42 to +0.42 (positive = right higher, left lower)
-    targetOffset: 0.14,
+    offset: 0.24, // -0.42 to +0.42 (positive = right higher, left lower)
+    targetOffset: 0.24,
     dragging: false,
     dragSide: null, // "left" | "right"
     bubbles: [],
+    balanced: false,
+    balanceProgress: 0, // 0 to 1 hold meter
+    balanceFlash: 0,
+    driftDir: 1,
   };
 
   // Keyboard input state
@@ -641,11 +645,62 @@
     // Keyboard adjustment with Q / E
     if (keys.tiltLeft) manometer.targetOffset -= dt * 0.75;
     if (keys.tiltRight) manometer.targetOffset += dt * 0.75;
+
+    // Gentle volcanic pressure drift during active gameplay when not dragging
+    if (mode === "playing" && !manometer.dragging && !keys.tiltLeft && !keys.tiltRight) {
+      const lvl = LEVELS[selectedLevel];
+      manometer.targetOffset += manometer.driftDir * (0.045 + selectedLevel * 0.025) * dt;
+      if (Math.abs(manometer.targetOffset) > 0.36) {
+        manometer.driftDir *= -1;
+      }
+      void lvl;
+    }
+
     manometer.targetOffset = clamp(manometer.targetOffset, -0.42, 0.42);
 
     // Smooth liquid inertia
     const lerpRate = 1 - Math.exp(-10 * dt);
     manometer.offset += (manometer.targetOffset - manometer.offset) * lerpRate;
+    manometer.balanceFlash = Math.max(0, manometer.balanceFlash - dt * 1.8);
+
+    // Equalization check (within ±6 PSI)
+    const leftPSI = Math.round(clamp(0.5 - manometer.offset, 0.08, 0.92) * 100);
+    const rightPSI = Math.round(clamp(0.5 + manometer.offset, 0.08, 0.92) * 100);
+    const delta = Math.abs(rightPSI - leftPSI);
+    manometer.balanced = delta <= 6;
+
+    if (mode === "playing") {
+      if (manometer.balanced) {
+        manometer.balanceProgress = Math.min(1, manometer.balanceProgress + dt * 0.9);
+        if (manometer.balanceProgress >= 1) {
+          const g = getManometerGeom();
+          const lvl = LEVELS[selectedLevel];
+          combo += 1;
+          maxCombo = Math.max(maxCombo, combo);
+          const gained = Math.round(10 * Math.max(1, Math.min(combo, 5)) * lvl.scoreScale);
+          score += gained;
+          if (score > best) {
+            best = score;
+            localStorage.setItem(STORAGE_KEY, String(best));
+          }
+          manometer.balanceProgress = 0;
+          manometer.balanceFlash = 1;
+          flashColor = "#4ade80";
+          flashAlpha = 0.2;
+          shake = 6;
+          spawnParticles(g.cx, g.cy, 28, "#4ade80", 70, 240);
+          spawnText(`EQUALIZED +${gained}`, g.cx, g.topY - 62, "#86efac", 26);
+          playPerfect();
+
+          // Introduce next volcanic pressure shift
+          manometer.driftDir = Math.random() > 0.5 ? 1 : -1;
+          manometer.targetOffset = manometer.driftDir * (0.2 + Math.random() * 0.16);
+          updateHUD();
+        }
+      } else {
+        manometer.balanceProgress = Math.max(0, manometer.balanceProgress - dt * 1.2);
+      }
+    }
 
     // Rising micro-bubbles in both columns
     for (const b of manometer.bubbles) {
@@ -1297,31 +1352,105 @@
       ctx.stroke();
     }
 
-    // 7. Pressure level readouts on both sides
+    // 7. Pressure level readouts & LOW / NORMAL / DANGER indicators on both sides
     if (isPlaying) {
+      const getStatus = (psi) => {
+        if (psi < 30) return { label: "LOW", color: "#38bdf8", bg: "rgba(56, 189, 248, 0.18)" };
+        if (psi > 72) return { label: "DANGER", color: "#ff5c77", bg: "rgba(255, 59, 92, 0.24)" };
+        return { label: "NORMAL", color: "#4ade80", bg: "rgba(74, 222, 128, 0.18)" };
+      };
+
+      const eqY = g.botY - 0.5 * g.colH;
+      // Dashed 50 PSI equilibrium target line
+      ctx.save();
+      ctx.setLineDash([6, 6]);
+      ctx.strokeStyle = manometer.balanced ? "rgba(74, 222, 128, 0.85)" : "rgba(255, 255, 255, 0.28)";
+      ctx.lineWidth = manometer.balanced ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(g.leftX - g.tubeW * 0.65, eqY);
+      ctx.lineTo(g.rightX + g.tubeW * 0.65, eqY);
+      ctx.stroke();
+      ctx.restore();
+
+      const drawStatusPill = (x, y, status) => {
+        ctx.save();
+        ctx.fillStyle = status.bg;
+        ctx.strokeStyle = status.color;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.roundRect(x - 34, y - 9, 68, 18, 9);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = "800 9px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = status.color;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(status.label, x, y + 0.5);
+        ctx.restore();
+      };
+
+      const leftStatus = getStatus(leftPSI);
+      const rightStatus = getStatus(rightPSI);
+
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
-      // Left readout
+      // Left readout + indicator
       ctx.font = "800 18px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillStyle = "#7dd3fc";
+      ctx.fillStyle = leftStatus.color;
       ctx.fillText(`${leftPSI} PSI`, g.leftX, g.topY - 30);
       ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
       ctx.fillText("LEFT [Q]", g.leftX, g.topY - 46);
+      drawStatusPill(g.leftX, g.topY - 64, leftStatus);
 
-      // Right readout
+      // Right readout + indicator
       ctx.font = "800 18px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillStyle = "#ffd166";
+      ctx.fillStyle = rightStatus.color;
       ctx.fillText(`${rightPSI} PSI`, g.rightX, g.topY - 30);
       ctx.font = "700 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = "rgba(255, 224, 150, 0.75)";
       ctx.fillText("RIGHT [E]", g.rightX, g.topY - 46);
+      drawStatusPill(g.rightX, g.topY - 64, rightStatus);
 
-      // Differential readout in center
+      // Equalization progress ring & differential readout in center
+      if (manometer.balanced || manometer.balanceProgress > 0.01) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(g.cx, g.cy - 10, 24, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(74, 222, 128, 0.2)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(
+          g.cx,
+          g.cy - 10,
+          24,
+          -Math.PI / 2,
+          -Math.PI / 2 + manometer.balanceProgress * Math.PI * 2
+        );
+        ctx.strokeStyle = "#4ade80";
+        ctx.shadowColor = "#4ade80";
+        ctx.shadowBlur = 12;
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+
+        ctx.shadowBlur = 0;
+        ctx.font = "800 9px 'Segoe UI', system-ui, sans-serif";
+        ctx.fillStyle = "#86efac";
+        ctx.fillText("HOLD", g.cx, g.cy - 10);
+        ctx.restore();
+      }
+
       ctx.font = "800 15px 'Segoe UI', system-ui, sans-serif";
-      ctx.fillStyle = Math.abs(deltaPSI) < 8 ? "#86efac" : "#fde68a";
-      ctx.fillText(`ΔP ${deltaPSI > 0 ? "+" : ""}${deltaPSI}`, g.cx, g.botY + g.bendR * 0.2);
+      ctx.fillStyle = manometer.balanced ? "#4ade80" : Math.abs(deltaPSI) > 40 ? "#ff5c77" : "#fde68a";
+      ctx.fillText(
+        manometer.balanced ? "BALANCED!" : `ΔP ${deltaPSI > 0 ? "+" : ""}${deltaPSI}`,
+        g.cx,
+        g.botY + g.bendR * 0.2
+      );
       ctx.font = "600 10px 'Segoe UI', system-ui, sans-serif";
       ctx.fillStyle = "rgba(220, 205, 190, 0.65)";
       ctx.fillText("DRAG TUBE OR Q / E", g.cx, g.botY + g.bendR * 0.42);
