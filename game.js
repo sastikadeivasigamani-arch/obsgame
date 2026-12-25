@@ -101,7 +101,11 @@
   let particles = [];
   let floatingTexts = [];
   let ambientEmbers = [];
+  let steamPuffs = [];
   let lavaCracks = [];
+  let quarryRocks = [];
+  let glassShards = [];
+  let pipes = [];
 
   // Web Audio
   let audioCtx = null;
@@ -169,20 +173,83 @@
 
   function initVolcanicScene() {
     ambientEmbers = [];
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 68; i++) {
       ambientEmbers.push({
         x: Math.random() * width,
         y: Math.random() * height,
         r: 1 + Math.random() * 2.8,
         vy: 18 + Math.random() * 44,
         vx: (Math.random() - 0.5) * 20,
-        alpha: 0.2 + Math.random() * 0.65,
-        hue: 12 + Math.random() * 32,
+        alpha: 0.22 + Math.random() * 0.65,
+        hue: 12 + Math.random() * 34,
         driftPhase: Math.random() * Math.PI * 2,
       });
     }
 
-    // Generate subtle obsidian magma fissures near edges & bottom
+    // Subtle rising steam puffs from industrial pipes
+    steamPuffs = [];
+    for (let i = 0; i < 16; i++) {
+      const leftSide = i % 2 === 0;
+      steamPuffs.push({
+        x: leftSide ? width * 0.08 + Math.random() * 40 : width * 0.92 - Math.random() * 40,
+        y: height * (0.28 + Math.random() * 0.5),
+        r: 14 + Math.random() * 24,
+        vy: 18 + Math.random() * 22,
+        vx: (leftSide ? 1 : -1) * (10 + Math.random() * 16),
+        life: Math.random(),
+        side: leftSide ? 0 : 1,
+      });
+    }
+
+    // Distant & midground obsidian quarry ridges
+    quarryRocks = [];
+    const layerCount = 2;
+    for (let layer = 0; layer < layerCount; layer++) {
+      const pts = [];
+      const steps = layer === 0 ? 12 : 10;
+      const baseY = layer === 0 ? height * 0.72 : height * 0.84;
+      const amp = layer === 0 ? height * 0.14 : height * 0.09;
+      pts.push({ x: -20, y: height + 20 });
+      for (let i = 0; i <= steps; i++) {
+        const x = (i / steps) * (width + 40) - 20;
+        const edgeBoost = Math.abs(i / steps - 0.5) * 2; // higher toward sides (quarry bowl)
+        const y = baseY - (0.35 + edgeBoost * 0.9) * amp - Math.random() * amp * 0.45;
+        pts.push({ x, y });
+      }
+      pts.push({ x: width + 20, y: height + 20 });
+      quarryRocks.push({ pts, layer });
+    }
+
+    // Faceted volcanic glass monoliths flanking the quarry
+    glassShards = [];
+    const shardSpecs = [
+      { x: 0.09, y: 0.82, w: 0.055, h: 0.34, tilt: -0.14, hue: 195 },
+      { x: 0.15, y: 0.86, w: 0.04, h: 0.24, tilt: 0.12, hue: 28 },
+      { x: 0.22, y: 0.9, w: 0.032, h: 0.17, tilt: -0.08, hue: 190 },
+      { x: 0.91, y: 0.82, w: 0.058, h: 0.36, tilt: 0.16, hue: 195 },
+      { x: 0.84, y: 0.87, w: 0.042, h: 0.25, tilt: -0.11, hue: 24 },
+      { x: 0.78, y: 0.9, w: 0.032, h: 0.16, tilt: 0.09, hue: 192 },
+    ];
+    for (const s of shardSpecs) {
+      glassShards.push({
+        x: s.x * width,
+        y: s.y * height,
+        w: Math.max(24, s.w * width),
+        h: Math.max(80, s.h * height),
+        tilt: s.tilt,
+        hue: s.hue,
+      });
+    }
+
+    // Industrial pipes along left and right quarry walls
+    pipes = [
+      { side: "left", y: height * 0.36, len: Math.min(width * 0.18, 220), r: 12 },
+      { side: "left", y: height * 0.62, len: Math.min(width * 0.14, 175), r: 10 },
+      { side: "right", y: height * 0.32, len: Math.min(width * 0.16, 200), r: 12 },
+      { side: "right", y: height * 0.58, len: Math.min(width * 0.15, 190), r: 10 },
+    ];
+
+    // Glowing magma fissures near bottom
     lavaCracks = [];
     const crackCount = 8;
     for (let i = 0; i < crackCount; i++) {
@@ -194,7 +261,7 @@
       const segments = 5 + Math.floor(Math.random() * 4);
       for (let s = 0; s < segments; s++) {
         x += (Math.random() - 0.5) * 110;
-        y -= 35 + Math.random() * 70;
+        y -= 28 + Math.random() * 55;
         pts.push({ x, y });
       }
       lavaCracks.push({
@@ -424,6 +491,18 @@
       if (e.x > width + 12) e.x = -12;
     }
 
+    for (const s of steamPuffs) {
+      s.life += dt * 0.35;
+      s.y -= s.vy * dt;
+      s.x += s.vx * dt;
+      if (s.life >= 1) {
+        s.life = 0;
+        const leftSide = s.side === 0;
+        s.x = leftSide ? width * 0.08 + Math.random() * 40 : width * 0.92 - Math.random() * 40;
+        s.y = height * (0.34 + Math.random() * 0.3);
+      }
+    }
+
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx * dt;
@@ -444,32 +523,174 @@
   }
 
   function renderVolcanicBackground(nowSec) {
-    // Deep volcanic obsidian sky gradient
+    // 1. Deep volcanic cavern / night sky gradient
     const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-    bgGrad.addColorStop(0, "#050406");
-    bgGrad.addColorStop(0.5, "#10080a");
-    bgGrad.addColorStop(0.84, "#240d08");
-    bgGrad.addColorStop(1, "#3b1206");
+    bgGrad.addColorStop(0, "#040407");
+    bgGrad.addColorStop(0.45, "#0d080c");
+    bgGrad.addColorStop(0.78, "#220c08");
+    bgGrad.addColorStop(1, "#3d1206");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Pulsing magma glow from beneath
-    const lavaPulse = 0.78 + Math.sin(nowSec * 1.4) * 0.22;
+    // 2. Overhead subtle atmospheric light shaft
+    const shaftGrad = ctx.createRadialGradient(width * 0.5, -height * 0.1, 10, width * 0.5, height * 0.25, Math.max(width, height) * 0.55);
+    shaftGrad.addColorStop(0, "rgba(110, 165, 220, 0.09)");
+    shaftGrad.addColorStop(0.5, "rgba(255, 130, 50, 0.05)");
+    shaftGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = shaftGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // 3. Pulsing magma glow from beneath
+    const lavaPulse = 0.8 + Math.sin(nowSec * 1.45) * 0.2;
     const lavaGrad = ctx.createRadialGradient(
       width * 0.5,
-      height * 1.05,
+      height * 1.04,
       width * 0.04,
       width * 0.5,
-      height * 0.95,
+      height * 0.94,
       Math.max(width, height) * 0.65
     );
-    lavaGrad.addColorStop(0, `rgba(255, 85, 10, ${0.42 * lavaPulse})`);
-    lavaGrad.addColorStop(0.42, `rgba(180, 32, 6, ${0.22 * lavaPulse})`);
+    lavaGrad.addColorStop(0, `rgba(255, 92, 12, ${0.46 * lavaPulse})`);
+    lavaGrad.addColorStop(0.42, `rgba(180, 32, 6, ${0.24 * lavaPulse})`);
     lavaGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = lavaGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Glowing magma fissures / cracks
+    // 4. Layered obsidian quarry ridges with warm rim light
+    for (const rock of quarryRocks) {
+      ctx.beginPath();
+      rock.pts.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = rock.layer === 0 ? "#120c10" : "#090608";
+      ctx.fill();
+
+      // Subtle glowing lava rim on top edge of ridge
+      ctx.beginPath();
+      for (let i = 1; i < rock.pts.length - 1; i++) {
+        const p = rock.pts[i];
+        if (i === 1) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.strokeStyle = rock.layer === 0 ? "rgba(255, 110, 32, 0.22)" : "rgba(255, 150, 55, 0.34)";
+      ctx.lineWidth = rock.layer === 0 ? 1.5 : 2;
+      ctx.stroke();
+    }
+
+    // 5. Industrial riveted pipes & valves along quarry walls
+    ctx.save();
+    for (const pipe of pipes) {
+      const isLeft = pipe.side === "left";
+      const xStart = isLeft ? -10 : width + 10;
+      const xEnd = isLeft ? pipe.len : width - pipe.len;
+      const y = pipe.y;
+      const h = pipe.r * 2;
+
+      // Pipe body metallic gradient
+      const pGrad = ctx.createLinearGradient(0, y - pipe.r, 0, y + pipe.r);
+      pGrad.addColorStop(0, "#3b3538");
+      pGrad.addColorStop(0.35, "#231e22");
+      pGrad.addColorStop(0.8, "#0f0c0e");
+      pGrad.addColorStop(1, "#4a2414"); // magma bounce light underneath
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(Math.min(xStart, xEnd), y - pipe.r, Math.abs(xEnd - xStart), h);
+
+      // Pipe flange / collar at tip
+      const flangeX = isLeft ? xEnd - 10 : xEnd - 4;
+      ctx.fillStyle = "#2b2529";
+      ctx.strokeStyle = "rgba(255, 160, 75, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(flangeX, y - pipe.r - 5, 14, h + 10);
+      ctx.strokeRect(flangeX, y - pipe.r - 5, 14, h + 10);
+
+      // Glowing pressure indicator lamp on pipe
+      const lampX = isLeft ? xEnd - 34 : xEnd + 34;
+      const blink = 0.5 + 0.5 * Math.sin(nowSec * 3.2 + y);
+      ctx.beginPath();
+      ctx.arc(lampX, y, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 175, 65, ${0.45 + blink * 0.55})`;
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 6. Subtle rising steam puffs from pipes
+    for (const s of steamPuffs) {
+      const fade = Math.sin(s.life * Math.PI) * 0.12;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r * (0.7 + s.life * 0.8), 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(220, 200, 190, ${fade})`;
+      ctx.fill();
+    }
+
+    // 7. Faceted obsidian glass crystal structures
+    for (const shard of glassShards) {
+      ctx.save();
+      ctx.translate(shard.x, shard.y);
+      ctx.rotate(shard.tilt);
+
+      const hw = shard.w * 0.5;
+      const h = shard.h;
+
+      // Left dark glass facet
+      const leftGrad = ctx.createLinearGradient(-hw, -h, hw, 0);
+      leftGrad.addColorStop(0, `hsla(${shard.hue}, 65%, 52%, 0.42)`);
+      leftGrad.addColorStop(0.55, "rgba(18, 22, 32, 0.78)");
+      leftGrad.addColorStop(1, "rgba(48, 16, 10, 0.82)");
+      ctx.beginPath();
+      ctx.moveTo(0, -h);
+      ctx.lineTo(-hw, -h * 0.22);
+      ctx.lineTo(-hw * 0.72, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fillStyle = leftGrad;
+      ctx.fill();
+
+      // Right glossy obsidian facet
+      const rightGrad = ctx.createLinearGradient(0, -h, hw, 0);
+      rightGrad.addColorStop(0, `hsla(${shard.hue}, 75%, 68%, 0.34)`);
+      rightGrad.addColorStop(0.45, "rgba(10, 12, 18, 0.88)");
+      rightGrad.addColorStop(1, "rgba(255, 110, 32, 0.32)");
+      ctx.beginPath();
+      ctx.moveTo(0, -h);
+      ctx.lineTo(hw, -h * 0.28);
+      ctx.lineTo(hw * 0.75, 0);
+      ctx.lineTo(0, 0);
+      ctx.closePath();
+      ctx.fillStyle = rightGrad;
+      ctx.fill();
+
+      // Crisp crystalline rim highlight
+      ctx.beginPath();
+      ctx.moveTo(-hw, -h * 0.22);
+      ctx.lineTo(0, -h);
+      ctx.lineTo(hw, -h * 0.28);
+      ctx.strokeStyle = `hsla(${shard.hue}, 85%, 72%, 0.45)`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // 8. Glowing lava river at bottom of quarry
+    const riverY = height * 0.915;
+    const riverGrad = ctx.createLinearGradient(0, riverY, 0, height);
+    riverGrad.addColorStop(0, "rgba(255, 130, 20, 0.35)");
+    riverGrad.addColorStop(0.4, "rgba(255, 72, 8, 0.65)");
+    riverGrad.addColorStop(1, "rgba(255, 200, 65, 0.85)");
+    ctx.fillStyle = riverGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, height);
+    for (let x = 0; x <= width + 40; x += 40) {
+      const wave = Math.sin(x * 0.015 + nowSec * 1.8) * 5;
+      ctx.lineTo(x, riverY + wave);
+    }
+    ctx.lineTo(width, height);
+    ctx.closePath();
+    ctx.fill();
+
+    // 9. Glowing magma fissures
     ctx.save();
     for (const crack of lavaCracks) {
       const glow = 0.35 + (Math.sin(nowSec * 2 + crack.phase) * 0.5 + 0.5) * 0.55;
@@ -478,23 +699,23 @@
         if (idx === 0) ctx.moveTo(p.x, p.y);
         else ctx.lineTo(p.x, p.y);
       });
-      ctx.strokeStyle = `rgba(255, 88, 12, ${0.32 * glow})`;
-      ctx.lineWidth = crack.width * 3.2;
+      ctx.strokeStyle = `rgba(255, 88, 12, ${0.3 * glow})`;
+      ctx.lineWidth = crack.width * 3.0;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(255, 195, 90, ${0.65 * glow})`;
+      ctx.strokeStyle = `rgba(255, 198, 92, ${0.65 * glow})`;
       ctx.lineWidth = crack.width * 0.7;
       ctx.stroke();
     }
     ctx.restore();
 
-    // Rising volcanic embers
+    // 10. Rising volcanic embers
     for (const e of ambientEmbers) {
       ctx.beginPath();
       ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-      ctx.fillStyle = `hsla(${e.hue}, 100%, 60%, ${e.alpha})`;
+      ctx.fillStyle = `hsla(${e.hue}, 100%, 62%, ${e.alpha})`;
       ctx.fill();
     }
   }
