@@ -264,8 +264,11 @@
     hitGlow: 0,
   };
 
-  // Web Audio
+  // Web Audio soundscape
   let audioCtx = null;
+  let ambientGain = null;
+  let ambientStarted = false;
+
   function ensureAudio() {
     if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -273,6 +276,45 @@
     if (audioCtx && audioCtx.state === "suspended") {
       audioCtx.resume().catch(() => {});
     }
+    if (audioCtx && !ambientStarted) {
+      startVolcanicAmbient();
+    }
+  }
+
+  function startVolcanicAmbient() {
+    if (!audioCtx || ambientStarted) return;
+    ambientStarted = true;
+    const osc = audioCtx.createOscillator();
+    const filter = audioCtx.createBiquadFilter();
+    ambientGain = audioCtx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.value = 46;
+    filter.type = "lowpass";
+    filter.frequency.value = 95;
+    ambientGain.gain.value = muted ? 0 : 0.035;
+    osc.connect(filter);
+    filter.connect(ambientGain);
+    ambientGain.connect(audioCtx.destination);
+    osc.start();
+  }
+
+  function playGlassCrack() {
+    if (muted || !audioCtx) return;
+    playTone(1900, 420, 0.14, "sawtooth", 0.09);
+    playTone(1400, 260, 0.18, "triangle", 0.07);
+  }
+
+  function playVictorySound() {
+    if (muted || !audioCtx) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      setTimeout(() => playTone(n, n * 1.02, 0.35, "triangle", 0.12), idx * 105);
+    });
+  }
+
+  function playAlarmBeep() {
+    if (muted || !audioCtx) return;
+    playTone(760, 580, 0.12, "square", 0.045);
   }
 
   function playTone(freq, endFreq, duration, type = "sine", volume = 0.12) {
@@ -592,7 +634,7 @@
     flashColor = "#4ade80";
     flashAlpha = 0.3;
     spawnParticles(width * 0.5, height * 0.5, 42, "#4ade80", 90, 320);
-    playPerfect();
+    playVictorySound();
     updateHUD();
     showScreen("victory");
   }
@@ -1168,7 +1210,7 @@
         shake = Math.max(shake, 8);
         spawnParticles(px, py, 20, "#7dd3fc", 70, 240);
         spawnText("SHATTER!", px, py - 18, "#bae6fd", 16);
-        playMiss();
+        playGlassCrack();
 
         // Nudge any unlocked polarity blocks resting near the shattered plane
         for (const b of polarityBlocks) {
@@ -2514,6 +2556,9 @@
     e.stopPropagation();
     muted = !muted;
     muteBtn.textContent = muted ? "🔇" : "🔊";
+    if (ambientGain) {
+      ambientGain.gain.value = muted ? 0 : 0.035;
+    }
   });
 
   function adjustManometerFromPointer(clientX, clientY) {
