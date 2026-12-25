@@ -23,21 +23,44 @@
           <span id="bestVal" class="hud-value accent">0</span>
         </div>
         <div class="hud-stat">
-          <span class="hud-label">CHAMBER</span>
+          <span class="hud-label">TIME</span>
+          <span id="timerVal" class="hud-value">00:00</span>
+        </div>
+        <div class="hud-stat">
+          <span class="hud-label">LEVEL</span>
           <span id="levelBadge" class="hud-level">I. CALDERA</span>
         </div>
       </div>
 
       <div class="hud-group center">
+        <div class="hud-stat hud-center-stat">
+          <span class="hud-label">PRESSURE (L / R)</span>
+          <span id="pressureHudVal" class="hud-pressure">50 / 50 PSI</span>
+        </div>
+        <div class="hud-stat hud-center-stat">
+          <span class="hud-label">TANK STABILITY</span>
+          <div class="stability-wrap">
+            <div class="stability-bar"><div id="stabilityFill" class="stability-fill"></div></div>
+            <span id="stabilityVal" class="stability-pct">100%</span>
+          </div>
+        </div>
         <div id="comboBadge" class="combo-badge hidden">x1</div>
       </div>
 
       <div class="hud-group right">
-        <div id="seals" class="seals" aria-label="Seals remaining"></div>
+        <div class="hud-stat" style="align-items: flex-end;">
+          <span class="hud-label">LIVES</span>
+          <div id="seals" class="seals" aria-label="Lives remaining"></div>
+        </div>
         <button id="muteBtn" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
         <button id="hudMenuBtn" class="icon-btn" type="button" title="Return to Menu" aria-label="Return to Menu">✕</button>
       </div>
     </header>
+
+    <!-- Dangerous Pressure Warning Banner -->
+    <div id="dangerBanner" class="danger-banner hidden" role="alert">
+      ⚠ CRITICAL PRESSURE — EQUALIZE MANOMETER
+    </div>
 
     <!-- Main Menu Overlay -->
     <section id="mainMenu" class="overlay active" data-screen="menu">

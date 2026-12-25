@@ -25,6 +25,11 @@
   // HUD elements
   const scoreVal = document.getElementById("scoreVal");
   const bestVal = document.getElementById("bestVal");
+  const timerVal = document.getElementById("timerVal");
+  const pressureHudVal = document.getElementById("pressureHudVal");
+  const stabilityFill = document.getElementById("stabilityFill");
+  const stabilityVal = document.getElementById("stabilityVal");
+  const dangerBanner = document.getElementById("dangerBanner");
   const startBest = document.getElementById("startBest");
   const levelBadge = document.getElementById("levelBadge");
   const selectedLevelLabel = document.getElementById("selectedLevelLabel");
@@ -84,6 +89,7 @@
   let combo = 0;
   let maxCombo = 1;
   let seals = MAX_SEALS;
+  let elapsedTime = 0;
   let muted = false;
 
   // Needle / pressure
@@ -397,6 +403,35 @@
     levelBadge.textContent = LEVELS[selectedLevel].name;
     selectedLevelLabel.textContent = LEVELS[selectedLevel].name;
 
+    if (timerVal) {
+      const mins = Math.floor(elapsedTime / 60);
+      const secs = Math.floor(elapsedTime % 60);
+      timerVal.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    if (pressureHudVal) {
+      const leftPSI = Math.round(clamp(0.5 - manometer.offset, 0.08, 0.92) * 100);
+      const rightPSI = Math.round(clamp(0.5 + manometer.offset, 0.08, 0.92) * 100);
+      pressureHudVal.textContent = `${leftPSI} / ${rightPSI} PSI`;
+      const inDanger = leftPSI > 72 || rightPSI > 72 || pressureTanks.some((t) => t.pressure > 72);
+      pressureHudVal.style.color = inDanger ? "#ff5c77" : manometer.balanced ? "#4ade80" : "#e2e8f0";
+      if (dangerBanner) {
+        dangerBanner.classList.toggle("hidden", !(mode === "playing" && inDanger));
+      }
+
+      if (stabilityFill && stabilityVal) {
+        const avgDev = pressureTanks.length
+          ? pressureTanks.reduce((acc, t) => acc + Math.abs(t.pressure - 50), 0) / pressureTanks.length
+          : 0;
+        const stability = Math.round(clamp(100 - avgDev * 2.1, 0, 100));
+        stabilityFill.style.width = `${stability}%`;
+        stabilityVal.textContent = `${stability}%`;
+        const stabColor = stability > 65 ? "#4ade80" : stability > 35 ? "#ffb347" : "#ff5c77";
+        stabilityFill.style.backgroundColor = stabColor;
+        stabilityVal.style.color = stabColor;
+      }
+    }
+
     if (combo >= 2) {
       comboBadge.textContent = `x${combo}`;
       comboBadge.classList.remove("hidden");
@@ -427,6 +462,7 @@
     combo = 0;
     maxCombo = 1;
     seals = MAX_SEALS;
+    elapsedTime = 0;
     pressure = 0.12;
     direction = 1;
     speed = lvl.baseSpeed;
@@ -970,9 +1006,11 @@
   function update(dt, nowSec) {
     updateManometer(dt);
     if (mode === "playing") {
+      elapsedTime += dt;
       updatePlayer(dt);
       updatePolarityBlocks(dt);
       updatePressureTanks(dt);
+      updateHUD();
       pressure += direction * speed * dt;
       if (pressure >= 1) {
         pressure = 1;
