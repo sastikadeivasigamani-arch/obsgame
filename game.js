@@ -107,6 +107,29 @@
   let glassShards = [];
   let pipes = [];
 
+  // Keyboard input state
+  const keys = {
+    up: false,
+    down: false,
+    left: false,
+    right: false,
+  };
+
+  // 2D Player character (Obsidian Quarry Operator)
+  const player = {
+    x: 200,
+    y: 300,
+    vx: 0,
+    vy: 0,
+    r: 18,
+    maxSpeed: 310,
+    accel: 1900,
+    friction: 11,
+    facing: 1, // 1 = right, -1 = left
+    walkPhase: 0,
+    hitGlow: 0,
+  };
+
   // Web Audio
   let audioCtx = null;
   function ensureAudio() {
@@ -357,6 +380,13 @@
     floatingTexts = [];
     shake = 0;
     flashAlpha = 0;
+    // Place player on the left quarry floor area
+    player.x = Math.max(80, width * 0.16);
+    player.y = height * 0.56;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.hitGlow = 0;
     randomizeZone();
     updateHUD();
     showScreen("playing");
@@ -458,8 +488,113 @@
     initVolcanicScene();
   }
 
+  function updatePlayer(dt) {
+    let ix = 0;
+    let iy = 0;
+    if (keys.left) ix -= 1;
+    if (keys.right) ix += 1;
+    if (keys.up) iy -= 1;
+    if (keys.down) iy += 1;
+
+    if (ix !== 0 || iy !== 0) {
+      const len = Math.hypot(ix, iy);
+      ix /= len;
+      iy /= len;
+      player.vx += ix * player.accel * dt;
+      player.vy += iy * player.accel * dt;
+      if (ix !== 0) player.facing = ix > 0 ? 1 : -1;
+      player.walkPhase += dt * 11;
+    } else {
+      const damp = Math.exp(-player.friction * dt);
+      player.vx *= damp;
+      player.vy *= damp;
+      if (Math.hypot(player.vx, player.vy) < 4) {
+        player.vx = 0;
+        player.vy = 0;
+      }
+    }
+
+    const spd = Math.hypot(player.vx, player.vy);
+    if (spd > player.maxSpeed) {
+      player.vx = (player.vx / spd) * player.maxSpeed;
+      player.vy = (player.vy / spd) * player.maxSpeed;
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+    player.hitGlow = Math.max(0, player.hitGlow - dt * 3.5);
+
+    // Subtle ember trail when moving fast
+    if (spd > 120 && Math.random() < 0.25) {
+      particles.push({
+        x: player.x - player.facing * 8,
+        y: player.y + player.r * 0.7,
+        vx: -player.vx * 0.15 + (Math.random() - 0.5) * 30,
+        vy: 10 + Math.random() * 25,
+        r: 2 + Math.random() * 2,
+        life: 0.25,
+        maxLife: 0.25,
+        color: "#ff9f2e",
+      });
+    }
+
+    // 1. Screen boundary clamping (keep above lava river at bottom)
+    const minX = player.r + 14;
+    const maxX = width - player.r - 14;
+    const minY = player.r + 74;
+    const maxY = height * 0.91 - player.r;
+    if (player.x < minX) { player.x = minX; player.vx = 0; }
+    if (player.x > maxX) { player.x = maxX; player.vx = 0; }
+    if (player.y < minY) { player.y = minY; player.vy = 0; }
+    if (player.y > maxY) { player.y = maxY; player.vy = 0; }
+
+    // 2. Circle collision against the central Obsidian Manometer dial
+    const cx = width / 2;
+    const cy = height / 2 + 16;
+    const dialR = Math.min(width, height) * 0.34 * 1.06;
+    const dx = player.x - cx;
+    const dy = player.y - cy;
+    const dist = Math.hypot(dx, dy);
+    const minDist = dialR + player.r + 4;
+    if (dist < minDist && dist > 0.001) {
+      const nx = dx / dist;
+      const ny = dy / dist;
+      player.x = cx + nx * minDist;
+      player.y = cy + ny * minDist;
+      const dot = player.vx * nx + player.vy * ny;
+      if (dot < 0) {
+        player.vx -= dot * nx;
+        player.vy -= dot * ny;
+      }
+      player.hitGlow = 1;
+    }
+
+    // 3. AABB collision against industrial pipes
+    for (const pipe of pipes) {
+      const isLeft = pipe.side === "left";
+      const rx = isLeft ? 0 : width - pipe.len;
+      const rw = pipe.len;
+      const ry = pipe.y - pipe.r;
+      const rh = pipe.r * 2;
+      const nearestX = clamp(player.x, rx, rx + rw);
+      const nearestY = clamp(player.y, ry, ry + rh);
+      const px = player.x - nearestX;
+      const py = player.y - nearestY;
+      const pDist = Math.hypot(px, py);
+      if (pDist < player.r && pDist > 0.001) {
+        const push = player.r - pDist;
+        const nx = px / pDist;
+        const ny = py / pDist;
+        player.x += nx * push;
+        player.y += ny * push;
+        player.hitGlow = 0.6;
+      }
+    }
+  }
+
   function update(dt, nowSec) {
     if (mode === "playing") {
+      updatePlayer(dt);
       pressure += direction * speed * dt;
       if (pressure >= 1) {
         pressure = 1;
@@ -859,6 +994,80 @@
     ctx.restore();
   }
 
+  function renderPlayer() {
+    if (mode !== "playing") return;
+
+    const moving = Math.hypot(player.vx, player.vy) > 15;
+    const bob = moving ? Math.sin(player.walkPhase) * 3 : Math.sin(performance.now() * 0.004) * 1.2;
+    const tilt = clamp(player.vx / player.maxSpeed, -1, 1) * 0.14;
+
+    ctx.save();
+    ctx.translate(player.x, player.y + bob);
+    ctx.rotate(tilt);
+
+    // Ground/ambient shadow glow
+    ctx.beginPath();
+    ctx.arc(0, player.r * 0.85, player.r * 0.8, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+    ctx.fill();
+
+    // Flip horizontally based on facing direction
+    ctx.scale(player.facing, 1);
+
+    // Brass/obsidian pressure tank backpack
+    ctx.fillStyle = "#4d2f18";
+    ctx.strokeStyle = "rgba(255, 195, 95, 0.7)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-17, -10, 9, 20, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Backpack tiny pressure indicator light
+    ctx.beginPath();
+    ctx.arc(-12.5, -4, 2, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffd166";
+    ctx.fill();
+
+    // Armored obsidian suit torso
+    const bodyGrad = ctx.createLinearGradient(-10, -14, 12, 16);
+    bodyGrad.addColorStop(0, "#2f3342");
+    bodyGrad.addColorStop(0.55, "#151720");
+    bodyGrad.addColorStop(1, "#0a0a0f");
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = player.hitGlow > 0.1 ? `rgba(255, 209, 102, ${0.6 + player.hitGlow * 0.4})` : "rgba(255, 145, 50, 0.48)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-10, -12, 20, 26, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Helmet dome
+    ctx.beginPath();
+    ctx.arc(0, -12, 11, 0, Math.PI * 2);
+    ctx.fillStyle = "#1b1d28";
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing molten amber visor
+    ctx.save();
+    ctx.shadowColor = "#ff9f2e";
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = "#ffd166";
+    ctx.beginPath();
+    ctx.roundRect(1, -16, 10, 7, 3);
+    ctx.fill();
+    ctx.restore();
+
+    // Articulated boots
+    const stride = moving ? Math.sin(player.walkPhase) * 5 : 0;
+    ctx.fillStyle = "#2b1d17";
+    ctx.fillRect(-7 + stride, 13, 6, 5);
+    ctx.fillRect(1 - stride, 13, 6, 5);
+
+    ctx.restore();
+  }
+
   function render(nowSec) {
     ctx.save();
     renderVolcanicBackground(nowSec);
@@ -868,6 +1077,7 @@
     }
 
     renderDial();
+    renderPlayer();
 
     // Particles
     for (const p of particles) {
@@ -957,6 +1167,11 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.code === "ArrowUp" || e.code === "KeyW") { keys.up = true; if (mode === "playing") e.preventDefault(); }
+    if (e.code === "ArrowDown" || e.code === "KeyS") { keys.down = true; if (mode === "playing") e.preventDefault(); }
+    if (e.code === "ArrowLeft" || e.code === "KeyA") { keys.left = true; if (mode === "playing") e.preventDefault(); }
+    if (e.code === "ArrowRight" || e.code === "KeyD") { keys.right = true; if (mode === "playing") e.preventDefault(); }
+
     if (e.code === "Space") {
       if (mode === "playing") {
         e.preventDefault();
@@ -968,6 +1183,13 @@
     } else if (e.code === "Escape" && mode !== "menu" && mode !== "playing") {
       showScreen("menu");
     }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowUp" || e.code === "KeyW") keys.up = false;
+    if (e.code === "ArrowDown" || e.code === "KeyS") keys.down = false;
+    if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+    if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
   });
 
   // Boot
