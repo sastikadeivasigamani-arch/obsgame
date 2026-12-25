@@ -173,11 +173,21 @@
         { id: "A", label: "TANK A", pressure: 40, xFrac: 0.13, yFrac: 0.52, w: 70, h: 124 },
         { id: "B", label: "TANK B", pressure: 62, xFrac: 0.87, yFrac: 0.52, w: 70, h: 124 },
       ];
-    } else {
+    } else if (selectedLevel === 1) {
+      // Level 2 advanced multi-node: four linked pressure tanks
       pressureTanks = [
-        { id: "A", label: "TANK A", pressure: 42, xFrac: 0.12, yFrac: 0.5, w: 68, h: 120 },
-        { id: "B", label: "TANK B", pressure: 64, xFrac: 0.88, yFrac: 0.5, w: 68, h: 120 },
-        { id: "C", label: "CORE TANK", pressure: 52, xFrac: 0.5, yFrac: 0.14, w: 120, h: 42 },
+        { id: "A", label: "TANK A", pressure: 36, xFrac: 0.11, yFrac: 0.44, w: 64, h: 112 },
+        { id: "B", label: "TANK B", pressure: 68, xFrac: 0.89, yFrac: 0.44, w: 64, h: 112 },
+        { id: "C", label: "CORE TANK", pressure: 58, xFrac: 0.5, yFrac: 0.14, w: 124, h: 40 },
+        { id: "D", label: "RESERVE", pressure: 44, xFrac: 0.5, yFrac: 0.84, w: 116, h: 38 },
+      ];
+    } else {
+      // Level 3 extreme: four high-pressure tanks
+      pressureTanks = [
+        { id: "A", label: "TANK A", pressure: 28, xFrac: 0.11, yFrac: 0.44, w: 64, h: 112 },
+        { id: "B", label: "TANK B", pressure: 74, xFrac: 0.89, yFrac: 0.44, w: 64, h: 112 },
+        { id: "C", label: "CORE TANK", pressure: 66, xFrac: 0.5, yFrac: 0.14, w: 124, h: 40 },
+        { id: "D", label: "RESERVE", pressure: 38, xFrac: 0.5, yFrac: 0.84, w: 116, h: 38 },
       ];
     }
   }
@@ -195,11 +205,14 @@
         { id: 2, polarity: -1, x: Math.min(width - 110, width * 0.76), y: height * 0.3, vx: 0, vy: 0, pairedWith: null, glow: 0 },
       ];
     } else {
+      // Level 2 & 3: 6 polarity blocks (3 + / - pairs)
       polarityBlocks = [
-        { id: 1, polarity: 1, x: Math.max(90, width * 0.14), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-        { id: 2, polarity: -1, x: Math.max(90, width * 0.22), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-        { id: 3, polarity: 1, x: Math.min(width - 90, width * 0.86), y: height * 0.28, vx: 0, vy: 0, pairedWith: null, glow: 0 },
-        { id: 4, polarity: -1, x: Math.min(width - 90, width * 0.78), y: height * 0.72, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 1, polarity: 1, x: Math.max(95, width * 0.18), y: height * 0.26, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 2, polarity: -1, x: Math.max(95, width * 0.24), y: height * 0.7, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 3, polarity: 1, x: Math.min(width - 95, width * 0.82), y: height * 0.26, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 4, polarity: -1, x: Math.min(width - 95, width * 0.76), y: height * 0.7, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 5, polarity: 1, x: width * 0.31, y: height * 0.48, vx: 0, vy: 0, pairedWith: null, glow: 0 },
+        { id: 6, polarity: -1, x: width * 0.69, y: height * 0.48, vx: 0, vy: 0, pairedWith: null, glow: 0 },
       ];
     }
     draggedBlock = null;
@@ -1056,6 +1069,7 @@
     const tankA = pressureTanks[0];
     const tankB = pressureTanks[1];
     const tankC = pressureTanks[2] || null;
+    const tankD = pressureTanks[3] || null;
 
     // Tank A tracks left arm pressure, Tank B tracks right arm pressure
     tankA.pressure += ((leftManoPSI - tankA.pressure) * 1.4 - relief * 0.4) * dt;
@@ -1065,6 +1079,13 @@
     if (tankC) {
       const avg = (tankA.pressure + tankB.pressure) * 0.5;
       tankC.pressure += ((avg - tankC.pressure) * 0.9 + (manometer.balanced ? -6 : 2.5) - relief * 0.6) * dt;
+    }
+
+    // Reserve tank (Levels 2 & 3) mirrors pressure differential stress
+    if (tankD) {
+      const diff = Math.abs(tankB.pressure - tankA.pressure);
+      const targetD = 48 + diff * 0.65;
+      tankD.pressure += ((targetD - tankD.pressure) * 1.1 - relief * 0.5) * dt;
     }
 
     for (const t of pressureTanks) {
@@ -1998,6 +2019,40 @@
       ctx.moveTo(cx + 40, cy + pressureTanks[2].h * 0.5);
       ctx.lineTo(g.rightX, g.topY - 4);
       ctx.stroke();
+    }
+
+    // Reserve tank -> Cross-manifold back to both flank tanks (Levels 2 & 3)
+    if (pressureTanks[3]) {
+      const dx = pressureTanks[3].xFrac * width;
+      const dy = pressureTanks[3].yFrac * height;
+      ctx.beginPath();
+      ctx.moveTo(dx - 46, dy);
+      ctx.lineTo(ax, ay + pressureTanks[0].h * 0.5);
+      ctx.moveTo(dx + 46, dy);
+      ctx.lineTo(bx, by + pressureTanks[1].h * 0.5);
+      ctx.stroke();
+
+      // Secondary auxiliary manometer gauge node (NODE β) on right flank
+      const auxX = g.rightX + g.tubeW * 1.9;
+      const auxY = g.topY + 26;
+      const auxPsi = Math.round(pressureTanks[2] ? pressureTanks[2].pressure : 50);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(auxX, auxY, 22, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(12, 16, 24, 0.9)";
+      ctx.strokeStyle = auxPsi > 72 ? "#ff5c77" : "#38bdf8";
+      ctx.lineWidth = 2.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = "800 10px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "#e0f2fe";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${auxPsi}`, auxX, auxY - 3);
+      ctx.font = "700 7px 'Segoe UI', system-ui, sans-serif";
+      ctx.fillStyle = "rgba(186, 230, 253, 0.75)";
+      ctx.fillText("NODE β", auxX, auxY + 8);
+      ctx.restore();
     }
     ctx.restore();
 
