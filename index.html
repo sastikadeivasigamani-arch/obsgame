@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Obsidian Manometer</title>
+  <title>OBSIDIAN MANOMETER</title>
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -11,7 +11,7 @@
   <div id="app">
     <canvas id="gameCanvas" aria-label="Obsidian Manometer Game Canvas"></canvas>
 
-    <!-- HUD -->
+    <!-- HUD (shown during gameplay) -->
     <header id="hud" class="hud hidden">
       <div class="hud-group">
         <div class="hud-stat">
@@ -22,6 +22,10 @@
           <span class="hud-label">BEST</span>
           <span id="bestVal" class="hud-value accent">0</span>
         </div>
+        <div class="hud-stat">
+          <span class="hud-label">CHAMBER</span>
+          <span id="levelBadge" class="hud-level">I. CALDERA</span>
+        </div>
       </div>
 
       <div class="hud-group center">
@@ -30,34 +34,154 @@
 
       <div class="hud-group right">
         <div id="seals" class="seals" aria-label="Seals remaining"></div>
-        <button id="muteBtn" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
-          🔊
-        </button>
+        <button id="muteBtn" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button id="hudMenuBtn" class="icon-btn" type="button" title="Return to Menu" aria-label="Return to Menu">✕</button>
       </div>
     </header>
 
-    <!-- Start Overlay -->
-    <section id="startOverlay" class="overlay">
-      <div class="panel">
+    <!-- Main Menu Overlay -->
+    <section id="mainMenu" class="overlay active" data-screen="menu">
+      <div class="panel menu-panel">
         <div class="eyebrow">VOLCANIC PRESSURE ARCADE</div>
-        <h1>Obsidian Manometer</h1>
-        <p class="subtitle">
-          Release pressure when the needle sweeps through the glowing amber zone.
-          Chain perfect vents before the vessel hits redline.
-        </p>
-        <div class="controls-hint">
-          <span><kbd>SPACE</kbd> / <kbd>CLICK</kbd> / <kbd>TAP</kbd> to Vent</span>
+        <h1 class="game-title">OBSIDIAN<br /><span>MANOMETER</span></h1>
+        <div class="title-divider"></div>
+
+        <nav class="menu-actions" aria-label="Main Menu">
+          <button id="playBtn" class="glow-btn primary" type="button">
+            <span class="btn-label">PLAY</span>
+          </button>
+          <button id="instructionsBtn" class="glow-btn" type="button">
+            <span class="btn-label">INSTRUCTIONS</span>
+          </button>
+          <button id="levelSelectBtn" class="glow-btn" type="button">
+            <span class="btn-label">LEVEL SELECTION</span>
+          </button>
+          <button id="exitBtn" class="glow-btn danger-outline" type="button">
+            <span class="btn-label">EXIT</span>
+          </button>
+        </nav>
+
+        <div class="menu-footer">
+          <span>BEST SCORE: <strong id="startBest">0</strong></span>
+          <span class="dot">•</span>
+          <span id="selectedLevelLabel">I. CALDERA</span>
         </div>
-        <button id="startBtn" class="primary-btn" type="button">START PRESSURE</button>
-        <div class="best-line">Best Score: <span id="startBest">0</span></div>
+      </div>
+    </section>
+
+    <!-- Instructions Overlay -->
+    <section id="instructionsOverlay" class="overlay" data-screen="instructions">
+      <div class="panel sub-panel">
+        <div class="eyebrow">FIELD MANUAL</div>
+        <h2>INSTRUCTIONS</h2>
+        <div class="instructions-list">
+          <div class="instruction-item">
+            <div class="inst-icon">◎</div>
+            <div>
+              <strong>Watch the Needle</strong>
+              <p>Pressure builds as the molten needle sweeps across the obsidian dial.</p>
+            </div>
+          </div>
+          <div class="instruction-item">
+            <div class="inst-icon">⚡</div>
+            <div>
+              <strong>Vent in the Amber Zone</strong>
+              <p>Press <kbd>SPACE</kbd>, click, or tap inside the glowing arc to release pressure.</p>
+            </div>
+          </div>
+          <div class="instruction-item">
+            <div class="inst-icon">★</div>
+            <div>
+              <strong>Chain Perfect Vents</strong>
+              <p>Hit the bright center core for bonus points and build your combo multiplier.</p>
+            </div>
+          </div>
+          <div class="instruction-item">
+            <div class="inst-icon">⚠</div>
+            <div>
+              <strong>Protect Your Seals</strong>
+              <p>Missing the zone or hitting 100% redline breaks a seal. Lose all 3 seals and the vessel blows.</p>
+            </div>
+          </div>
+        </div>
+        <div class="sub-actions">
+          <button id="instBackBtn" class="glow-btn" type="button"><span class="btn-label">BACK TO MENU</span></button>
+          <button id="instPlayBtn" class="glow-btn primary" type="button"><span class="btn-label">PLAY NOW</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Selection Overlay -->
+    <section id="levelOverlay" class="overlay" data-screen="levels">
+      <div class="panel sub-panel">
+        <div class="eyebrow">SELECT CHAMBER</div>
+        <h2>LEVEL SELECTION</h2>
+        <div class="level-grid">
+          <button class="level-card selected" type="button" data-level="0">
+            <div class="level-top">
+              <span class="level-num">I</span>
+              <span class="level-tag">NORMAL</span>
+            </div>
+            <h3>Caldera Vent</h3>
+            <p>Steady pressure flow with a forgiving vent arc.</p>
+          </button>
+
+          <button class="level-card" type="button" data-level="1">
+            <div class="level-top">
+              <span class="level-num">II</span>
+              <span class="level-tag hot">INTENSE</span>
+            </div>
+            <h3>Magma Conduit</h3>
+            <p>Faster needle sweeps and narrower target zones.</p>
+          </button>
+
+          <button class="level-card" type="button" data-level="2">
+            <div class="level-top">
+              <span class="level-num">III</span>
+              <span class="level-tag extreme">EXTREME</span>
+            </div>
+            <h3>Core Breach</h3>
+            <p>Relentless pressure spikes for master operators.</p>
+          </button>
+        </div>
+
+        <div class="sub-actions">
+          <button id="levelBackBtn" class="glow-btn" type="button"><span class="btn-label">BACK TO MENU</span></button>
+          <button id="levelPlayBtn" class="glow-btn primary" type="button"><span class="btn-label">LAUNCH</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Exit Overlay -->
+    <section id="exitOverlay" class="overlay" data-screen="exit">
+      <div class="panel sub-panel">
+        <div class="eyebrow danger">SHUTDOWN SEQUENCE</div>
+        <h2>EXIT CHAMBER?</h2>
+        <p class="subtitle">
+          Are you sure you want to leave Obsidian Manometer? Your best score is safely stored in this browser.
+        </p>
+        <div class="sub-actions">
+          <button id="exitCancelBtn" class="glow-btn" type="button"><span class="btn-label">STAY</span></button>
+          <button id="exitConfirmBtn" class="glow-btn danger-solid" type="button"><span class="btn-label">EXIT GAME</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Goodbye Overlay (when browser blocks window.close) -->
+    <section id="goodbyeOverlay" class="overlay" data-screen="goodbye">
+      <div class="panel sub-panel">
+        <div class="eyebrow">CHAMBER SEALED</div>
+        <h2>SESSION ENDED</h2>
+        <p class="subtitle">You can now close this browser tab, or return to the menu to play again.</p>
+        <button id="reopenMenuBtn" class="glow-btn primary" type="button"><span class="btn-label">RETURN TO MENU</span></button>
       </div>
     </section>
 
     <!-- Game Over Overlay -->
-    <section id="gameOverOverlay" class="overlay hidden">
-      <div class="panel">
+    <section id="gameOverOverlay" class="overlay" data-screen="gameover">
+      <div class="panel sub-panel">
         <div class="eyebrow danger">CONTAINMENT BREACHED</div>
-        <h2>Vessel Blowout</h2>
+        <h2>VESSEL BLOWOUT</h2>
         <div class="results-grid">
           <div class="result-box">
             <span class="hud-label">SCORE</span>
@@ -72,7 +196,10 @@
             <span id="finalCombo" class="result-num">x1</span>
           </div>
         </div>
-        <button id="restartBtn" class="primary-btn" type="button">RE-PRESSURIZE</button>
+        <div class="sub-actions">
+          <button id="overMenuBtn" class="glow-btn" type="button"><span class="btn-label">MAIN MENU</span></button>
+          <button id="restartBtn" class="glow-btn primary" type="button"><span class="btn-label">RE-PRESSURIZE</span></button>
+        </div>
       </div>
     </section>
   </div>

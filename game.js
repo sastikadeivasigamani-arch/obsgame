@@ -4,18 +4,52 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
-  // UI elements
+  // Screens & HUD
   const hud = document.getElementById("hud");
+  const mainMenu = document.getElementById("mainMenu");
+  const instructionsOverlay = document.getElementById("instructionsOverlay");
+  const levelOverlay = document.getElementById("levelOverlay");
+  const exitOverlay = document.getElementById("exitOverlay");
+  const goodbyeOverlay = document.getElementById("goodbyeOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+
+  const allOverlays = [
+    mainMenu,
+    instructionsOverlay,
+    levelOverlay,
+    exitOverlay,
+    goodbyeOverlay,
+    gameOverOverlay,
+  ];
+
+  // HUD elements
   const scoreVal = document.getElementById("scoreVal");
   const bestVal = document.getElementById("bestVal");
   const startBest = document.getElementById("startBest");
+  const levelBadge = document.getElementById("levelBadge");
+  const selectedLevelLabel = document.getElementById("selectedLevelLabel");
   const comboBadge = document.getElementById("comboBadge");
   const sealsContainer = document.getElementById("seals");
   const muteBtn = document.getElementById("muteBtn");
+  const hudMenuBtn = document.getElementById("hudMenuBtn");
 
-  const startOverlay = document.getElementById("startOverlay");
-  const gameOverOverlay = document.getElementById("gameOverOverlay");
-  const startBtn = document.getElementById("startBtn");
+  // Menu buttons
+  const playBtn = document.getElementById("playBtn");
+  const instructionsBtn = document.getElementById("instructionsBtn");
+  const levelSelectBtn = document.getElementById("levelSelectBtn");
+  const exitBtn = document.getElementById("exitBtn");
+
+  const instBackBtn = document.getElementById("instBackBtn");
+  const instPlayBtn = document.getElementById("instPlayBtn");
+  const levelBackBtn = document.getElementById("levelBackBtn");
+  const levelPlayBtn = document.getElementById("levelPlayBtn");
+  const levelCards = Array.from(document.querySelectorAll(".level-card"));
+
+  const exitCancelBtn = document.getElementById("exitCancelBtn");
+  const exitConfirmBtn = document.getElementById("exitConfirmBtn");
+  const reopenMenuBtn = document.getElementById("reopenMenuBtn");
+
+  const overMenuBtn = document.getElementById("overMenuBtn");
   const restartBtn = document.getElementById("restartBtn");
 
   const finalScore = document.getElementById("finalScore");
@@ -25,18 +59,26 @@
   const STORAGE_KEY = "obsidian_manometer_best";
   const MAX_SEALS = 3;
 
-  // Dial sweep geometry (in radians): 135° to 405° (270° arc)
+  // Levels / chambers
+  const LEVELS = [
+    { name: "I. CALDERA", baseSpeed: 0.52, maxSpeed: 1.35, startZone: 0.22, minZone: 0.1, scoreScale: 1 },
+    { name: "II. MAGMA CONDUIT", baseSpeed: 0.72, maxSpeed: 1.65, startZone: 0.18, minZone: 0.08, scoreScale: 1.5 },
+    { name: "III. CORE BREACH", baseSpeed: 0.94, maxSpeed: 1.95, startZone: 0.14, minZone: 0.065, scoreScale: 2 },
+  ];
+
+  // Dial sweep geometry (135° to 405°)
   const START_ANGLE = (135 * Math.PI) / 180;
   const END_ANGLE = (405 * Math.PI) / 180;
   const ARC_SPAN = END_ANGLE - START_ANGLE;
 
-  // Game state
+  // State
   let width = 0;
   let height = 0;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
   let lastTime = 0;
 
-  let mode = "menu"; // "menu" | "playing" | "gameover"
+  let mode = "menu"; // "menu" | "instructions" | "levels" | "exit" | "goodbye" | "playing" | "gameover"
+  let selectedLevel = 0;
   let score = 0;
   let best = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10) || 0;
   let combo = 0;
@@ -44,23 +86,22 @@
   let seals = MAX_SEALS;
   let muted = false;
 
-  // Needle / pressure state (0.0 to 1.0)
-  let pressure = 0.08;
-  let direction = 1; // 1 = rising, -1 = falling
-  let speed = 0.55; // fraction of full dial per second
-
-  // Target zone (fraction 0.0 to 1.0)
+  // Needle / pressure
+  let pressure = 0.12;
+  let direction = 1;
+  let speed = LEVELS[0].baseSpeed;
   let zoneCenter = 0.58;
-  let zoneWidth = 0.2;
+  let zoneWidth = LEVELS[0].startZone;
 
-  // Visual effects
+  // VFX
   let shake = 0;
   let flashAlpha = 0;
-  let flashColor = "#ffb347";
+  let flashColor = "#ff9f2e";
   let pulse = 0;
   let particles = [];
   let floatingTexts = [];
   let ambientEmbers = [];
+  let lavaCracks = [];
 
   // Web Audio
   let audioCtx = null;
@@ -73,7 +114,7 @@
     }
   }
 
-  function playTone(freq, endFreq, duration, type = "sine", volume = 0.14) {
+  function playTone(freq, endFreq, duration, type = "sine", volume = 0.12) {
     if (muted || !audioCtx) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
@@ -87,6 +128,11 @@
     gain.connect(audioCtx.destination);
     osc.start(now);
     osc.stop(now + duration);
+  }
+
+  function playUiClick() {
+    ensureAudio();
+    playTone(320, 480, 0.06, "triangle", 0.07);
   }
 
   function playVentSuccess(comboCount) {
@@ -113,17 +159,48 @@
     return START_ANGLE + clamp(val, 0, 1) * ARC_SPAN;
   }
 
-  function initAmbientEmbers() {
+  function showScreen(name) {
+    mode = name;
+    for (const el of allOverlays) {
+      el.classList.toggle("active", el.dataset.screen === name);
+    }
+    hud.classList.toggle("hidden", name !== "playing");
+  }
+
+  function initVolcanicScene() {
     ambientEmbers = [];
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 64; i++) {
       ambientEmbers.push({
         x: Math.random() * width,
         y: Math.random() * height,
-        r: 1 + Math.random() * 2.2,
-        vy: 12 + Math.random() * 28,
-        vx: (Math.random() - 0.5) * 14,
-        alpha: 0.15 + Math.random() * 0.45,
-        hue: Math.random() > 0.35 ? 36 : 16,
+        r: 1 + Math.random() * 2.8,
+        vy: 18 + Math.random() * 44,
+        vx: (Math.random() - 0.5) * 20,
+        alpha: 0.2 + Math.random() * 0.65,
+        hue: 12 + Math.random() * 32,
+        driftPhase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    // Generate subtle obsidian magma fissures near edges & bottom
+    lavaCracks = [];
+    const crackCount = 8;
+    for (let i = 0; i < crackCount; i++) {
+      const startX = (i / (crackCount - 1)) * width + (Math.random() - 0.5) * 80;
+      const startY = height + 10;
+      const pts = [{ x: startX, y: startY }];
+      let x = startX;
+      let y = startY;
+      const segments = 5 + Math.floor(Math.random() * 4);
+      for (let s = 0; s < segments; s++) {
+        x += (Math.random() - 0.5) * 110;
+        y -= 35 + Math.random() * 70;
+        pts.push({ x, y });
+      }
+      lavaCracks.push({
+        pts,
+        width: 1.5 + Math.random() * 2.5,
+        phase: Math.random() * Math.PI * 2,
       });
     }
   }
@@ -159,11 +236,10 @@
   }
 
   function randomizeZone() {
-    const minWidth = 0.085;
-    zoneWidth = clamp(0.2 - score * 0.0022, minWidth, 0.2);
+    const lvl = LEVELS[selectedLevel];
+    zoneWidth = clamp(lvl.startZone - score * 0.0018, lvl.minZone, lvl.startZone);
     const margin = zoneWidth * 0.5 + 0.08;
     let next = margin + Math.random() * (1 - margin * 2);
-    // Avoid spawning right on top of the current needle
     if (Math.abs(next - pressure) < 0.18) {
       next = pressure > 0.5 ? margin + Math.random() * 0.25 : 0.72 + Math.random() * (1 - margin - 0.72);
     }
@@ -174,6 +250,8 @@
     scoreVal.textContent = score;
     bestVal.textContent = best;
     startBest.textContent = best;
+    levelBadge.textContent = LEVELS[selectedLevel].name;
+    selectedLevelLabel.textContent = LEVELS[selectedLevel].name;
 
     if (combo >= 2) {
       comboBadge.textContent = `x${combo}`;
@@ -190,29 +268,34 @@
     }
   }
 
+  function selectLevel(index) {
+    selectedLevel = clamp(index, 0, LEVELS.length - 1);
+    levelCards.forEach((card, i) => {
+      card.classList.toggle("selected", i === selectedLevel);
+    });
+    updateHUD();
+  }
+
   function startGame() {
     ensureAudio();
-    mode = "playing";
+    const lvl = LEVELS[selectedLevel];
     score = 0;
     combo = 0;
     maxCombo = 1;
     seals = MAX_SEALS;
     pressure = 0.12;
     direction = 1;
-    speed = 0.55;
+    speed = lvl.baseSpeed;
     particles = [];
     floatingTexts = [];
     shake = 0;
     flashAlpha = 0;
     randomizeZone();
     updateHUD();
-    startOverlay.classList.add("hidden");
-    gameOverOverlay.classList.add("hidden");
-    hud.classList.remove("hidden");
+    showScreen("playing");
   }
 
   function endGame() {
-    mode = "gameover";
     if (score > best) {
       best = score;
       localStorage.setItem(STORAGE_KEY, String(best));
@@ -221,7 +304,7 @@
     finalBest.textContent = best;
     finalCombo.textContent = `x${maxCombo}`;
     updateHUD();
-    gameOverOverlay.classList.remove("hidden");
+    showScreen("gameover");
   }
 
   function handleVent() {
@@ -238,12 +321,13 @@
     const dist = Math.abs(pressure - zoneCenter);
     const halfZone = zoneWidth * 0.5;
     const perfectBand = halfZone * 0.34;
+    const lvl = LEVELS[selectedLevel];
 
     if (dist <= halfZone) {
       combo += 1;
       maxCombo = Math.max(maxCombo, combo);
       const isPerfect = dist <= perfectBand;
-      const gained = (isPerfect ? 2 : 1) * Math.max(1, Math.min(combo, 10));
+      const gained = Math.round((isPerfect ? 2 : 1) * Math.max(1, Math.min(combo, 10)) * lvl.scoreScale);
       score += gained;
 
       if (score > best) {
@@ -251,20 +335,19 @@
         localStorage.setItem(STORAGE_KEY, String(best));
       }
 
-      // Ramp speed gently and flip direction for snappy arcade rhythm
-      speed = clamp(0.55 + score * 0.0085, 0.55, 1.55);
+      speed = clamp(lvl.baseSpeed + score * 0.0065, lvl.baseSpeed, lvl.maxSpeed);
       direction *= -1;
       pulse = isPerfect ? 1.0 : 0.65;
       shake = isPerfect ? 7 : 4;
-      flashColor = isPerfect ? "#ffd166" : "#ffb347";
+      flashColor = isPerfect ? "#ffd166" : "#ff9f2e";
       flashAlpha = isPerfect ? 0.22 : 0.12;
 
-      spawnParticles(tipX, tipY, isPerfect ? 26 : 16, isPerfect ? "#ffe599" : "#ffb347");
+      spawnParticles(tipX, tipY, isPerfect ? 26 : 16, isPerfect ? "#ffe599" : "#ff9f2e");
       spawnText(
         isPerfect ? `PERFECT +${gained}` : `VENT +${gained}`,
         tipX,
         tipY - 12,
-        isPerfect ? "#ffe599" : "#ffb347",
+        isPerfect ? "#ffe599" : "#ff9f2e",
         isPerfect ? 26 : 21
       );
 
@@ -292,14 +375,12 @@
     if (seals <= 0) {
       endGame();
     } else {
-      // Bounce needle safely away from redline
       pressure = clamp(pressure > 0.5 ? 0.2 : 0.35, 0.1, 0.8);
       direction = 1;
       randomizeZone();
     }
   }
 
-  // Resize handling
   function resize() {
     width = window.innerWidth;
     height = window.innerHeight;
@@ -307,14 +388,12 @@
     canvas.width = Math.floor(width * dpr);
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (ambientEmbers.length === 0) initAmbientEmbers();
+    initVolcanicScene();
   }
 
-  // Update loop
-  function update(dt) {
+  function update(dt, nowSec) {
     if (mode === "playing") {
       pressure += direction * speed * dt;
-
       if (pressure >= 1) {
         pressure = 1;
         const cx = width / 2;
@@ -326,28 +405,25 @@
         pressure = 0;
         direction = 1;
       }
-    } else if (mode === "menu") {
-      // Gentle idle breathing needle on start screen
-      pressure = 0.5 + Math.sin(performance.now() * 0.0012) * 0.28;
+    } else {
+      pressure = 0.5 + Math.sin(nowSec * 1.1) * 0.3;
     }
 
     shake = Math.max(0, shake - dt * 36);
     flashAlpha = Math.max(0, flashAlpha - dt * 1.1);
     pulse = Math.max(0, pulse - dt * 3.5);
 
-    // Update ambient embers
     for (const e of ambientEmbers) {
       e.y -= e.vy * dt;
-      e.x += e.vx * dt;
-      if (e.y < -10) {
-        e.y = height + 10;
+      e.x += (e.vx + Math.sin(nowSec * 1.8 + e.driftPhase) * 10) * dt;
+      if (e.y < -12) {
+        e.y = height + 12;
         e.x = Math.random() * width;
       }
-      if (e.x < -10) e.x = width + 10;
-      if (e.x > width + 10) e.x = -10;
+      if (e.x < -12) e.x = width + 12;
+      if (e.x > width + 12) e.x = -12;
     }
 
-    // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.x += p.vx * dt;
@@ -358,7 +434,6 @@
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // Update floating texts
     for (let i = floatingTexts.length - 1; i >= 0; i--) {
       const t = floatingTexts[i];
       t.y += t.vy * dt;
@@ -368,89 +443,115 @@
     }
   }
 
-  // Render loop
-  function render() {
-    ctx.save();
-
-    // Background obsidian gradient
-    const bgGrad = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.52,
-      Math.min(width, height) * 0.05,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.72
-    );
-    bgGrad.addColorStop(0, "#151925");
-    bgGrad.addColorStop(0.55, "#0b0d14");
-    bgGrad.addColorStop(1, "#040508");
+  function renderVolcanicBackground(nowSec) {
+    // Deep volcanic obsidian sky gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, "#050406");
+    bgGrad.addColorStop(0.5, "#10080a");
+    bgGrad.addColorStop(0.84, "#240d08");
+    bgGrad.addColorStop(1, "#3b1206");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, width, height);
 
-    // Ambient embers
+    // Pulsing magma glow from beneath
+    const lavaPulse = 0.78 + Math.sin(nowSec * 1.4) * 0.22;
+    const lavaGrad = ctx.createRadialGradient(
+      width * 0.5,
+      height * 1.05,
+      width * 0.04,
+      width * 0.5,
+      height * 0.95,
+      Math.max(width, height) * 0.65
+    );
+    lavaGrad.addColorStop(0, `rgba(255, 85, 10, ${0.42 * lavaPulse})`);
+    lavaGrad.addColorStop(0.42, `rgba(180, 32, 6, ${0.22 * lavaPulse})`);
+    lavaGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = lavaGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Glowing magma fissures / cracks
+    ctx.save();
+    for (const crack of lavaCracks) {
+      const glow = 0.35 + (Math.sin(nowSec * 2 + crack.phase) * 0.5 + 0.5) * 0.55;
+      ctx.beginPath();
+      crack.pts.forEach((p, idx) => {
+        if (idx === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.strokeStyle = `rgba(255, 88, 12, ${0.32 * glow})`;
+      ctx.lineWidth = crack.width * 3.2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 195, 90, ${0.65 * glow})`;
+      ctx.lineWidth = crack.width * 0.7;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Rising volcanic embers
     for (const e of ambientEmbers) {
       ctx.beginPath();
       ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-      ctx.fillStyle = `hsla(${e.hue}, 95%, 62%, ${e.alpha})`;
+      ctx.fillStyle = `hsla(${e.hue}, 100%, 60%, ${e.alpha})`;
       ctx.fill();
     }
+  }
 
-    // Screen shake offset
-    if (shake > 0.2) {
-      const sx = (Math.random() - 0.5) * shake * 2;
-      const sy = (Math.random() - 0.5) * shake * 2;
-      ctx.translate(sx, sy);
-    }
-
+  function renderDial() {
     const cx = width / 2;
     const cy = height / 2 + 16;
     const radius = Math.min(width, height) * 0.34;
     const ringWidth = Math.max(18, radius * 0.11);
+    const isPlaying = mode === "playing";
 
-    // Outer obsidian bezel glow
-    const glowGrad = ctx.createRadialGradient(cx, cy, radius * 0.75, cx, cy, radius * 1.25);
-    const dangerFactor = clamp((pressure - 0.78) / 0.22, 0, 1);
+    ctx.save();
+    if (!isPlaying) ctx.globalAlpha = 0.42;
+
+    // Outer bezel glow
+    const dangerFactor = isPlaying ? clamp((pressure - 0.78) / 0.22, 0, 1) : 0;
+    const glowGrad = ctx.createRadialGradient(cx, cy, radius * 0.75, cx, cy, radius * 1.28);
     glowGrad.addColorStop(
       0,
       dangerFactor > 0.2
-        ? `rgba(255, 59, 92, ${0.12 + dangerFactor * 0.22})`
-        : `rgba(255, 179, 71, ${0.08 + pulse * 0.16})`
+        ? `rgba(255, 59, 92, ${0.14 + dangerFactor * 0.24})`
+        : `rgba(255, 125, 25, ${0.12 + pulse * 0.18})`
     );
     glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = glowGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy, radius * 1.25, 0, Math.PI * 2);
+    ctx.arc(cx, cy, radius * 1.28, 0, Math.PI * 2);
     ctx.fill();
 
-    // Obsidian dial face
+    // Obsidian face
     const faceGrad = ctx.createRadialGradient(cx - radius * 0.2, cy - radius * 0.25, radius * 0.05, cx, cy, radius * 1.06);
-    faceGrad.addColorStop(0, "#1c212f");
-    faceGrad.addColorStop(0.65, "#0d1017");
-    faceGrad.addColorStop(1, "#05060a");
+    faceGrad.addColorStop(0, "#231919");
+    faceGrad.addColorStop(0.65, "#100b0c");
+    faceGrad.addColorStop(1, "#050405");
     ctx.fillStyle = faceGrad;
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 1.06, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer metallic ring
     ctx.lineWidth = 4;
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.1)";
+    ctx.strokeStyle = "rgba(255, 165, 70, 0.22)";
     ctx.stroke();
 
-    // Inner track groove
+    // Track groove
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 0.88, START_ANGLE, END_ANGLE);
     ctx.lineWidth = ringWidth;
     ctx.lineCap = "round";
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
     ctx.stroke();
 
-    // Redline warning arc (last 12%)
+    // Redline arc
     ctx.beginPath();
     ctx.arc(cx, cy, radius * 0.88, valueToAngle(0.88), END_ANGLE);
     ctx.lineWidth = ringWidth;
     ctx.lineCap = "butt";
-    ctx.strokeStyle = "rgba(255, 59, 92, 0.35)";
+    ctx.strokeStyle = "rgba(255, 59, 92, 0.4)";
     ctx.stroke();
 
     // Target vent zone
@@ -461,13 +562,13 @@
     ctx.arc(cx, cy, radius * 0.88, zStart, zEnd);
     ctx.lineWidth = ringWidth;
     ctx.lineCap = "butt";
-    ctx.strokeStyle = "rgba(255, 179, 71, 0.88)";
-    ctx.shadowColor = "#ffb347";
-    ctx.shadowBlur = 18;
+    ctx.strokeStyle = "rgba(255, 159, 46, 0.92)";
+    ctx.shadowColor = "#ff7b00";
+    ctx.shadowBlur = 20;
     ctx.stroke();
     ctx.restore();
 
-    // Perfect inner core of target zone
+    // Perfect inner core
     const pStart = valueToAngle(zoneCenter - zoneWidth * 0.17);
     const pEnd = valueToAngle(zoneCenter + zoneWidth * 0.17);
     ctx.beginPath();
@@ -477,7 +578,7 @@
     ctx.strokeStyle = "#fff1c2";
     ctx.stroke();
 
-    // Dial tick marks
+    // Ticks
     const tickCount = 24;
     for (let i = 0; i <= tickCount; i++) {
       const f = i / tickCount;
@@ -489,32 +590,31 @@
       ctx.moveTo(cx + Math.cos(a) * rInner, cy + Math.sin(a) * rInner);
       ctx.lineTo(cx + Math.cos(a) * rOuter, cy + Math.sin(a) * rOuter);
       ctx.lineWidth = isMajor ? 2.5 : 1.25;
-      ctx.strokeStyle = f >= 0.88 ? "rgba(255, 75, 104, 0.85)" : isMajor ? "rgba(255, 255, 255, 0.55)" : "rgba(255, 255, 255, 0.22)";
+      ctx.strokeStyle = f >= 0.88 ? "rgba(255, 75, 104, 0.85)" : isMajor ? "rgba(255, 225, 185, 0.6)" : "rgba(255, 200, 150, 0.22)";
       ctx.stroke();
     }
 
     // Center pressure readout
-    const pct = Math.round(pressure * 100);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = `800 ${Math.max(26, radius * 0.26)}px "Segoe UI", system-ui, sans-serif`;
-    ctx.fillStyle = dangerFactor > 0.35 ? "#ff5c77" : "#f3f0ea";
-    ctx.fillText(`${pct}%`, cx, cy + radius * 0.36);
+    if (isPlaying) {
+      const pct = Math.round(pressure * 100);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = `800 ${Math.max(26, radius * 0.26)}px "Segoe UI", system-ui, sans-serif`;
+      ctx.fillStyle = dangerFactor > 0.35 ? "#ff5c77" : "#fff3e0";
+      ctx.fillText(`${pct}%`, cx, cy + radius * 0.36);
 
-    ctx.font = `700 ${Math.max(10, radius * 0.068)}px "Segoe UI", system-ui, sans-serif`;
-    ctx.fillStyle = "rgba(180, 188, 204, 0.7)";
-    ctx.fillText("PSI PRESSURE", cx, cy + radius * 0.51);
+      ctx.font = `700 ${Math.max(10, radius * 0.068)}px "Segoe UI", system-ui, sans-serif`;
+      ctx.fillStyle = "rgba(210, 180, 155, 0.75)";
+      ctx.fillText("PSI PRESSURE", cx, cy + radius * 0.51);
+    }
 
     // Needle
     const needleAngle = valueToAngle(pressure);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(needleAngle);
-
-    ctx.shadowColor = dangerFactor > 0.35 ? "#ff3b5c" : "#ffd166";
-    ctx.shadowBlur = 16;
-
-    // Needle blade
+    ctx.shadowColor = dangerFactor > 0.35 ? "#ff3b5c" : "#ff9f2e";
+    ctx.shadowBlur = 18;
     ctx.beginPath();
     ctx.moveTo(-radius * 0.14, 0);
     ctx.lineTo(radius * 0.86, -2.5);
@@ -523,17 +623,30 @@
     ctx.fillStyle = dangerFactor > 0.35 ? "#ff5c77" : "#ffd166";
     ctx.fill();
 
-    // Needle hub
     ctx.shadowBlur = 0;
+    const hubR = Math.max(12, radius * 0.09);
     ctx.beginPath();
-    ctx.arc(0, 0, Math.max(12, radius * 0.09), 0, Math.PI * 2);
-    const hubGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, Math.max(12, radius * 0.09));
+    ctx.arc(0, 0, hubR, 0, Math.PI * 2);
+    const hubGrad = ctx.createRadialGradient(-3, -3, 2, 0, 0, hubR);
     hubGrad.addColorStop(0, "#ffe599");
-    hubGrad.addColorStop(0.55, "#b36b19");
-    hubGrad.addColorStop(1, "#2a1a0a");
+    hubGrad.addColorStop(0.55, "#c45b10");
+    hubGrad.addColorStop(1, "#2a1208");
     ctx.fillStyle = hubGrad;
     ctx.fill();
     ctx.restore();
+
+    ctx.restore();
+  }
+
+  function render(nowSec) {
+    ctx.save();
+    renderVolcanicBackground(nowSec);
+
+    if (shake > 0.2) {
+      ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+    }
+
+    renderDial();
 
     // Particles
     for (const p of particles) {
@@ -557,7 +670,7 @@
     }
     ctx.globalAlpha = 1;
 
-    // Screen flash
+    // Flash
     if (flashAlpha > 0.005) {
       ctx.fillStyle = flashColor;
       ctx.globalAlpha = flashAlpha;
@@ -572,16 +685,44 @@
     if (!lastTime) lastTime = now;
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
+    const nowSec = now / 1000;
 
-    update(dt);
-    render();
+    update(dt, nowSec);
+    render(nowSec);
     requestAnimationFrame(loop);
   }
 
-  // Event listeners
+  // Event wiring
   window.addEventListener("resize", resize);
-  startBtn.addEventListener("click", startGame);
-  restartBtn.addEventListener("click", startGame);
+
+  playBtn.addEventListener("click", () => { playUiClick(); startGame(); });
+  instructionsBtn.addEventListener("click", () => { playUiClick(); showScreen("instructions"); });
+  levelSelectBtn.addEventListener("click", () => { playUiClick(); showScreen("levels"); });
+  exitBtn.addEventListener("click", () => { playUiClick(); showScreen("exit"); });
+
+  instBackBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
+  instPlayBtn.addEventListener("click", () => { playUiClick(); startGame(); });
+
+  levelBackBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
+  levelPlayBtn.addEventListener("click", () => { playUiClick(); startGame(); });
+  levelCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      playUiClick();
+      selectLevel(parseInt(card.dataset.level, 10) || 0);
+    });
+  });
+
+  exitCancelBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
+  exitConfirmBtn.addEventListener("click", () => {
+    playUiClick();
+    window.close();
+    showScreen("goodbye");
+  });
+  reopenMenuBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
+
+  hudMenuBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
+  overMenuBtn.addEventListener("click", () => { playUiClick(); showScreen("menu"); });
+  restartBtn.addEventListener("click", () => { playUiClick(); startGame(); });
 
   muteBtn.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -595,22 +736,23 @@
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.code === "Space" || e.code === "Enter") {
+    if (e.code === "Space") {
       if (mode === "playing") {
         e.preventDefault();
         handleVent();
-      } else if (mode === "menu" && e.code === "Space") {
-        e.preventDefault();
-        startGame();
-      } else if (mode === "gameover" && e.code === "Space") {
+      } else if (mode === "gameover") {
         e.preventDefault();
         startGame();
       }
+    } else if (e.code === "Escape" && mode !== "menu" && mode !== "playing") {
+      showScreen("menu");
     }
   });
 
   // Boot
   resize();
+  selectLevel(0);
   updateHUD();
+  showScreen("menu");
   requestAnimationFrame(loop);
 })();
